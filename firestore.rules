@@ -1,9 +1,58 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Cada conta só acessa os próprios lançamentos e configurações.
-    match /users/{userId}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    // Campo opcional (ausente ou nulo passa). d.get(k, padrao) custa poucas expressoes: o Firestore
+    // corta a regra em 1.000 expressoes avaliadas, por isso so os campos que importam sao conferidos.
+    function str(d, k, max) {
+      return d.get(k, '') == null || (d.get(k, '') is string && d.get(k, '').size() <= max);
+    }
+    function fmt(d, k, re) {
+      return d.get(k, null) == null || (d.get(k, null) is string && d.get(k, null).matches(re));
+    }
+    function num(d, k) {
+      return d.get(k, 0) == null || (d.get(k, 0) is number && d.get(k, 0) > -1000000000 && d.get(k, 0) < 1000000000);
+    }
+
+    // Documentos das colecoes do app: quantidade de campos, valores numericos, datas, cor e o tamanho
+    // dos textos. Os limites seguem o que o app grava (app.js e FirestoreBgSync.kt), com folga.
+    function validItem(d) {
+      return d.size() <= 60
+        && num(d, 'value') && num(d, 'total') && num(d, 'budget')
+        && fmt(d, 'date', '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && fmt(d, 'startYm', '^[0-9]{4}-[0-9]{2}$')
+        && fmt(d, 'endYm', '^([0-9]{4}-[0-9]{2})?$')
+        && fmt(d, 'color', '^#[0-9A-Fa-f]{3,8}$')
+        && str(d, 'desc', 300) && str(d, 'name', 300) && str(d, 'alias', 300)
+        && str(d, 'raw', 4000) && str(d, 'body', 4000) && str(d, 'pattern', 1000)
+        && (d.get('subs', null) == null || (d.subs is list && d.subs.size() <= 200));
+    }
+
+    // Documento meta/estado: ajustes, apelidos e a lista de SMS ignorados (o app guarda os 300 ultimos).
+    function validMeta(d) {
+      return d.keys().hasOnly(['overrides', 'smsIgnored', 'settings'])
+        && (!('overrides' in d) || d.overrides is map)
+        && (!('settings' in d) || d.settings is map)
+        && (!('smsIgnored' in d) || (d.smsIgnored is list && d.smsIgnored.size() <= 500));
+    }
+
+    match /users/{userId} {
+      // Somente as colecoes que o app usa; qualquer outro caminho fica fechado.
+      match /{col}/{docId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && col in ['lancamentos', 'categorias', 'recorrentes', 'estabelecimentos', 'layoutsSms', 'smsNaoReconhecidos']
+          && docId.size() <= 300
+          && validItem(request.resource.data);
+      }
+      match /meta/estado {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && validMeta(request.resource.data);
+      }
     }
   }
 }

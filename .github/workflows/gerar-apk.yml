@@ -30,6 +30,10 @@ jobs:
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
       apk_name: ${{ steps.meta.outputs.apk_name }}
+      signed: ${{ steps.sign.outputs.signed }}
+    env:
+      # Impressao digital (publica) do certificado da chave pessoal; o APK publicado tem de bater com ela.
+      PESSOAL_CERT_SHA256: d42ed3e536163af285077eaf12fccfbb0acf72732c41c5b37a533917375ee134
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -84,6 +88,9 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "apk_name=MinhasDespesas-${TAG}-direct.apk" >> "$GITHUB_OUTPUT"
 
+      - name: Lint (reprova o build em erro, inclusive nas verificacoes de seguranca)
+        run: gradle :app:lintDirectRelease :app:lintPlayRelease --no-daemon
+
       - name: Preparar assinatura (opcional via Secrets)
         id: sign
         env:
@@ -109,16 +116,24 @@ jobs:
             gradle :app:assembleDirectRelease --no-daemon
             cp app/build/outputs/apk/direct/release/app-direct-release.apk "$APK_NAME"
           else
+            # Sem a chave: so um APK de debug para teste, com nome que deixa isso claro.
+            # O job de release recusa publicar quando o build nao foi assinado.
             gradle :app:assembleDirectDebug --no-daemon
-            cp app/build/outputs/apk/direct/debug/app-direct-debug.apk "$APK_NAME"
+            cp app/build/outputs/apk/direct/debug/app-direct-debug.apk "${APK_NAME%.apk}-debug.apk"
           fi
           rm -f "$RUNNER_TEMP/pessoal.p12"
+
+      - name: Conferir APK assinado (sem debuggable, chave pessoal)
+        if: steps.sign.outputs.signed == 'true'
+        env:
+          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+        run: bash ci/verificar-apk.sh "$APK_NAME" "$PESSOAL_CERT_SHA256"
 
       - name: Enviar artefato APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: MinhasDespesas-direct-apk
-          path: ${{ steps.meta.outputs.apk_name }}
+          path: MinhasDespesas-*.apk
 
   # Publica a release num job separado, que nao recebe os Secrets de assinatura.
   release:
@@ -129,10 +144,31 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      PESSOAL_CERT_SHA256: d42ed3e536163af285077eaf12fccfbb0acf72732c41c5b37a533917375ee134
     steps:
+      - name: Exigir build assinado
+        env:
+          SIGNED: ${{ needs.build.outputs.signed }}
+        run: |
+          if [ "$SIGNED" != "true" ]; then
+            echo "Release bloqueado: o build nao foi assinado com a chave pessoal (configure os Secrets PESSOAL_*)." >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: ci
+
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: MinhasDespesas-direct-apk
+
+      - name: Conferir de novo o APK que vai ser publicado
+        env:
+          APK_NAME: ${{ needs.build.outputs.apk_name }}
+        run: bash ci/verificar-apk.sh "$APK_NAME" "$PESSOAL_CERT_SHA256"
 
       - name: Publicar GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2

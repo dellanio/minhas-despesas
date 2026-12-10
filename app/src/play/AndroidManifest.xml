@@ -2,9 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Versao Google Play: remove permissoes restritas de SMS e SmsReceiver (captura via NotificationListenerService) -->
-    <uses-permission android:name="android.permission.RECEIVE_SMS" tools:node="remove" />
-    <uses-permission android:name="android.permission.READ_SMS" tools:node="remove" />
+    <!-- Versao Google Play: remove permissoes restritas de SMS e SmsReceiver (captura via NotificationListenerService).
+         O lint confunde a remocao com uma declaracao, dai o tools:ignore. -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS" tools:node="remove"
+        tools:ignore="PermissionImpliesUnsupportedChromeOsHardware" />
+    <uses-permission android:name="android.permission.READ_SMS" tools:node="remove"
+        tools:ignore="PermissionImpliesUnsupportedChromeOsHardware" />
 
     <application>
         <receiver

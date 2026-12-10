@@ -36,7 +36,7 @@ object FirestoreBgSync {
             .putString(KEY_API_KEY, apiKey.trim())
             .putString(KEY_PROJECT_ID, projectId.trim())
             .putString(KEY_UID, uid.trim())
-            .putString(KEY_REFRESH, refreshToken.trim())
+            .putString(KEY_REFRESH, SecretBox.seal(refreshToken.trim()))
         if (prevUid != uid.trim()) {
             edit.remove(KEY_ID_TOKEN).putLong(KEY_EXPIRES_AT, 0L)
         }
@@ -53,6 +53,26 @@ object FirestoreBgSync {
             .remove(KEY_ID_TOKEN)
             .putLong(KEY_EXPIRES_AT, 0L)
             .commit()
+    }
+
+    /**
+     * Le um token cifrado. Um valor ainda em texto puro (gravado por versoes antigas) e cifrado na hora;
+     * um valor que nao abre (chave do Keystore perdida) e apagado e o app pede o login de novo pela WebView.
+     */
+    @Synchronized
+    private fun readSecret(ctx: Context, key: String): String? {
+        val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val stored = sp.getString(key, null)
+        if (stored.isNullOrBlank()) return null
+        if (!SecretBox.isSealed(stored)) {
+            return try { sp.edit().putString(key, SecretBox.seal(stored)).commit(); stored } catch (_: Exception) { stored }
+        }
+        return SecretBox.open(stored) ?: run { sp.edit().remove(key).commit(); null }
+    }
+
+    /** Migra os tokens antigos em texto puro para o formato cifrado (chamado ao abrir o app). */
+    fun migrateSecrets(ctx: Context) {
+        try { readSecret(ctx, KEY_REFRESH); readSecret(ctx, KEY_ID_TOKEN) } catch (_: Exception) {}
     }
 
     fun enqueueExpense(
@@ -194,7 +214,7 @@ object FirestoreBgSync {
         val apiKey = sp.getString(KEY_API_KEY, "") ?: ""
         val projectId = sp.getString(KEY_PROJECT_ID, "") ?: ""
         val uid = sp.getString(KEY_UID, "") ?: ""
-        val refresh = sp.getString(KEY_REFRESH, "") ?: ""
+        val refresh = readSecret(ctx, KEY_REFRESH) ?: ""
         if (apiKey.isBlank() || projectId.isBlank() || uid.isBlank() || refresh.isBlank()) {
             return true // Sem login Firebase ainda; WebView sincronizara no primeiro login
         }
@@ -288,7 +308,7 @@ object FirestoreBgSync {
         val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         if (!forceRefresh) {
-            val cached = sp.getString(KEY_ID_TOKEN, null)
+            val cached = readSecret(ctx, KEY_ID_TOKEN)
             val exp = sp.getLong(KEY_EXPIRES_AT, 0L)
             if (!cached.isNullOrBlank() && exp - now > 120_000L) return cached
         }
@@ -310,8 +330,8 @@ object FirestoreBgSync {
             val expiresIn = json.optLong("expires_in", 3600L)
             if (newIdToken.isBlank()) return null
             sp.edit()
-                .putString(KEY_ID_TOKEN, newIdToken)
-                .putString(KEY_REFRESH, newRefresh)
+                .putString(KEY_ID_TOKEN, SecretBox.seal(newIdToken))
+                .putString(KEY_REFRESH, SecretBox.seal(newRefresh))
                 .putLong(KEY_EXPIRES_AT, now + expiresIn * 1000L)
                 .commit()
             newIdToken

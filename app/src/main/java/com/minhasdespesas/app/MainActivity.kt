@@ -1,12 +1,14 @@
 package com.minhasdespesas.app
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -22,10 +24,15 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.ref.WeakReference
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
@@ -34,20 +41,39 @@ class MainActivity : Activity() {
     @Volatile
     private var pendingEditId: String? = null
 
+    /** true enquanto a pagina principal da WebView for a do proprio app. */
+    @Volatile
+    private var pageIsApp = false
+    private val secureExecutor = Executors.newSingleThreadExecutor()
+
     companion object {
         var current: WeakReference<MainActivity>? = null
         private const val REQ_SMS = 10
         private const val REQ_FILE = 11
-        private const val APP_URL = "https://appassets.androidplatform.net/assets/index.html"
+        private const val APP_HOST = "appassets.androidplatform.net"
+        private const val APP_ORIGIN = "https://$APP_HOST"
+        private const val APP_URL = "$APP_ORIGIN/assets/index.html"
+        private val SAVE_MIMES = setOf("application/json", "text/csv")
+
+        private fun isAppUrl(url: String?): Boolean {
+            val u = try { Uri.parse(url ?: return false) } catch (_: Exception) { return false }
+            return u.scheme == "https" && u.host == APP_HOST
+        }
     }
 
+    // JavaScript e necessario: a interface inteira do app e a pagina local em assets. O risco de XSS e
+    // tratado na pagina (CSP sem scripts inline, esc() em todo dado externo) e na ponte reduzida.
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Notifier.createChannel(this)
+        secureExecutor.execute { FirestoreBgSync.migrateSecrets(applicationContext) }
         assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
 
+        // Inspecao pelo chrome://inspect so no build de debug; o release nunca abre a WebView para depuracao.
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         web = WebView(this)
         web.setBackgroundColor(Color.parseColor("#0B0C10"))
         setContentView(web)
@@ -55,10 +81,19 @@ class MainActivity : Activity() {
         web.settings.domStorageEnabled = true
         web.settings.allowFileAccess = false
         web.settings.allowContentAccess = true
-        // A ponte so fica ao alcance do conteudo do proprio app: a WebView carrega apenas os assets em
-        // appassets.androidplatform.net (links externos abrem fora, em shouldOverrideUrlLoading) e a CSP
-        // do index.html proibe iframes, scripts inline e scripts de outras origens.
-        web.addJavascriptInterface(Bridge(), "Android") // safe-anything:ignore mobile.webview-js-bridge
+
+        // Ponte minima: StatusBridge so consulta permissoes e abre telas do sistema, nao devolve nem grava
+        // dados, e cada metodo confere se a pagina atual e a do app. Tudo o que le ou grava dados (SMS,
+        // capturas, token do Firebase, apps instalados, arquivos) passa pelo canal AndroidSecure abaixo.
+        // A WebView so carrega os assets do app (links externos abrem fora) e a CSP do index.html proibe
+        // iframes, scripts inline e scripts de outras origens.
+        web.addJavascriptInterface(StatusBridge(), "Android") // safe-anything:ignore mobile.webview-js-bridge -- ponte reduzida a consultas de permissao, com origem conferida
+
+        // Canal com origem garantida pelo Android: o objeto AndroidSecure so e injetado em frames da origem
+        // do app, e o listener ainda confere a origem e se a mensagem veio do frame principal.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(web, "AndroidSecure", setOf(APP_ORIGIN), SecureChannel())
+        }
 
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
@@ -66,9 +101,19 @@ class MainActivity : Activity() {
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url
-                if (url.host == "appassets.androidplatform.net") return false
+                if (url.scheme == "https" && url.host == APP_HOST) return false
                 try { startActivity(Intent(Intent.ACTION_VIEW, url)) } catch (_: Exception) { }
                 return true
+            }
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                pageIsApp = isAppUrl(url)
+                super.onPageStarted(view, url, favicon)
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                pageIsApp = isAppUrl(url)
+                super.doUpdateVisitedHistory(view, url, isReload)
             }
         }
         web.webChromeClient = object : WebChromeClient() {
@@ -121,6 +166,11 @@ class MainActivity : Activity() {
         handleIntent(intent)
     }
 
+    override fun onDestroy() {
+        secureExecutor.shutdown()
+        super.onDestroy()
+    }
+
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
         val notifId = intent.getIntExtra("notif_id", -1)
@@ -130,7 +180,7 @@ class MainActivity : Activity() {
         }
         val editId = intent.getStringExtra("edit_id")
         if (!editId.isNullOrBlank()) {
-            pendingEditId = editId
+            pendingEditId = editId.take(100)
             intent.removeExtra("edit_id")
         }
     }
@@ -199,127 +249,137 @@ class MainActivity : Activity() {
         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_SMS)
     }
 
-    inner class Bridge {
+    /** Ponte sincrona e sem dados: consultas de permissao e telas do sistema. */
+    inner class StatusBridge {
         @JavascriptInterface
-        fun isSmsSupported(): Boolean = BuildConfig.SMS_ENABLED
+        fun isSmsSupported(): Boolean = pageIsApp && BuildConfig.SMS_ENABLED
 
         @JavascriptInterface
-        fun hasSmsPermission(): Boolean = BuildConfig.SMS_ENABLED && hasPerm(Manifest.permission.RECEIVE_SMS) && hasPerm(Manifest.permission.READ_SMS)
+        fun hasSmsPermission(): Boolean =
+            pageIsApp && BuildConfig.SMS_ENABLED && hasPerm(Manifest.permission.RECEIVE_SMS) && hasPerm(Manifest.permission.READ_SMS)
 
         @JavascriptInterface
         fun hasPostNotificationsPermission(): Boolean =
-            Build.VERSION.SDK_INT < 33 || hasPerm(Manifest.permission.POST_NOTIFICATIONS)
+            pageIsApp && (Build.VERSION.SDK_INT < 33 || hasPerm(Manifest.permission.POST_NOTIFICATIONS))
 
         @JavascriptInterface
-        fun requestPostNotifications() { runOnUiThread { askPostNotifications() } }
+        fun requestPostNotifications() { if (pageIsApp) runOnUiThread { askPostNotifications() } }
 
         @JavascriptInterface
         fun hasNotificationAccess(): Boolean {
-            val pkg = packageName
+            if (!pageIsApp) return false
             val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: ""
-            return flat.contains(pkg)
+            return flat.contains(packageName)
         }
 
         @JavascriptInterface
         fun requestNotificationAccess() {
+            if (!pageIsApp) return
             runOnUiThread {
                 try {
                     startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 } catch (_: Exception) {
-                    try {
-                        startActivity(Intent(Settings.ACTION_SETTINGS))
-                    } catch (_: Exception) {}
+                    try { startActivity(Intent(Settings.ACTION_SETTINGS)) } catch (_: Exception) {}
                 }
             }
         }
 
         @JavascriptInterface
-        fun requestSmsPermission() { runOnUiThread { askSms() } }
+        fun requestSmsPermission() { if (pageIsApp) runOnUiThread { askSms() } }
 
         @JavascriptInterface
         fun openUrl(url: String) {
-            if (!url.startsWith("https://")) return
+            if (!pageIsApp || !url.startsWith("https://")) return
             runOnUiThread {
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {}
+            }
+        }
+    }
+
+    /**
+     * Metodos que leem ou gravam dados, chamados por mensagens {id, method, args} do objeto AndroidSecure.
+     * A resposta volta como {id, ok, result} ou {id, ok:false, error}.
+     */
+    inner class SecureChannel : WebViewCompat.WebMessageListener {
+        // Falso positivo do lint: este listener so e registrado depois de isFeatureSupported(WEB_MESSAGE_LISTENER).
+        @SuppressLint("RequiresFeature")
+        override fun onPostMessage(
+            view: WebView,
+            message: WebMessageCompat,
+            sourceOrigin: Uri,
+            isMainFrame: Boolean,
+            replyProxy: JavaScriptReplyProxy
+        ) {
+            if (!isMainFrame || sourceOrigin.scheme != "https" || sourceOrigin.host != APP_HOST || !pageIsApp) return
+            val req = try { JSONObject(message.data ?: return) } catch (_: Exception) { return }
+            val id = req.optLong("id", -1L)
+            val method = req.optString("method")
+            val args = req.optJSONArray("args") ?: JSONArray()
+            secureExecutor.execute {
+                val reply = JSONObject().put("id", id)
                 try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                } catch (_: Exception) {}
+                    reply.put("ok", true).put("result", dispatch(method, args))
+                } catch (e: Exception) {
+                    reply.put("ok", false).put("error", e.javaClass.simpleName)
+                }
+                runOnUiThread { try { replyProxy.postMessage(reply.toString()) } catch (_: Exception) {} }
             }
         }
 
-        @JavascriptInterface
-        fun takePending(): String = SmsStore.takeAll(this@MainActivity)
-
-        @JavascriptInterface
-        fun takeDismissed(): String = SmsStore.takeDismissed(this@MainActivity)
-
-        @JavascriptInterface
-        fun takeEditTarget(): String {
-            val id = pendingEditId ?: ""
-            pendingEditId = null
-            return id
+        private fun dispatch(method: String, a: JSONArray): Any = when (method) {
+            "takePending" -> SmsStore.takeAll(this@MainActivity)
+            "takeDismissed" -> SmsStore.takeDismissed(this@MainActivity)
+            "takeEditTarget" -> (pendingEditId ?: "").also { pendingEditId = null }
+            "readInbox" -> readInbox(a.optInt(0, 60).coerceIn(1, 365))
+            "syncClassifierData" -> {
+                ExpenseClassifier.syncFromJs(this@MainActivity, a.optString(0, "{}"), a.optString(1, "[]")); true
+            }
+            "syncFirebaseAuth" -> {
+                FirestoreBgSync.saveAuth(this@MainActivity, a.optString(0), a.optString(1), a.optString(2), a.optString(3)); true
+            }
+            "clearFirebaseAuth" -> { FirestoreBgSync.clearAuth(this@MainActivity); true }
+            "getPushFilterApps" -> PushAppFilter.listAppsJson(this@MainActivity)
+            "setPushAppBlocked" -> { PushAppFilter.setBlocked(this@MainActivity, a.optString(0), a.optBoolean(1)); true }
+            "saveFile" -> saveFile(a.optString(0), a.optString(1), a.optString(2))
+            else -> throw IllegalArgumentException("metodo desconhecido")
         }
+    }
 
-        @JavascriptInterface
-        fun syncClassifierData(merchantsJson: String, catsJson: String) {
-            ExpenseClassifier.syncFromJs(this@MainActivity, merchantsJson, catsJson)
-        }
-
-        @JavascriptInterface
-        fun syncFirebaseAuth(apiKey: String, projectId: String, uid: String, refreshToken: String) {
-            FirestoreBgSync.saveAuth(this@MainActivity, apiKey, projectId, uid, refreshToken)
-        }
-
-        @JavascriptInterface
-        fun clearFirebaseAuth() {
-            FirestoreBgSync.clearAuth(this@MainActivity)
-        }
-
-        @JavascriptInterface
-        fun getPushFilterApps(): String = PushAppFilter.listAppsJson(this@MainActivity)
-
-        @JavascriptInterface
-        fun setPushAppBlocked(pkg: String, blocked: Boolean) {
-            PushAppFilter.setBlocked(this@MainActivity, pkg, blocked)
-        }
-
-        @JavascriptInterface
-        fun isPushAppBlocked(pkg: String): Boolean = PushAppFilter.isBlocked(this@MainActivity, pkg)
-
-        @JavascriptInterface
-        fun readInbox(days: Int): String {
-            val out = JSONArray()
-            if (!hasPerm(Manifest.permission.READ_SMS)) return out.toString()
-            val since = System.currentTimeMillis() - days.toLong() * 86_400_000L
-            try {
-                contentResolver.query(
-                    Telephony.Sms.Inbox.CONTENT_URI,
-                    arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
-                    "${Telephony.Sms.DATE} > ?", arrayOf(since.toString()), "${Telephony.Sms.DATE} DESC"
-                )?.use { c ->
-                    while (c.moveToNext()) {
-                        val body = c.getString(1) ?: continue
-                        if (!SmsStore.looksFinancial(body)) continue
-                        out.put(JSONObject().put("from", c.getString(0) ?: "").put("body", body).put("ts", c.getLong(2)))
-                    }
+    private fun readInbox(days: Int): String {
+        val out = JSONArray()
+        if (!BuildConfig.SMS_ENABLED || !hasPerm(Manifest.permission.READ_SMS)) return out.toString()
+        val since = System.currentTimeMillis() - days.toLong() * 86_400_000L
+        try {
+            contentResolver.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
+                "${Telephony.Sms.DATE} > ?", arrayOf(since.toString()), "${Telephony.Sms.DATE} DESC"
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val body = c.getString(1) ?: continue
+                    if (!SmsStore.looksFinancial(body)) continue
+                    out.put(JSONObject().put("from", c.getString(0) ?: "").put("body", body).put("ts", c.getLong(2)))
                 }
-            } catch (_: Exception) { }
-            return out.toString()
-        }
+            }
+        } catch (_: Exception) { }
+        return out.toString()
+    }
 
-        @JavascriptInterface
-        fun saveFile(name: String, content: String, mime: String): Boolean {
-            return try {
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, name)
-                    put(MediaStore.Downloads.MIME_TYPE, mime.substringBefore(';'))
-                    put(MediaStore.Downloads.IS_PENDING, 1)
-                }
-                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
-                contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
-                values.clear(); values.put(MediaStore.Downloads.IS_PENDING, 0)
-                contentResolver.update(uri, values, null, null)
-                true
-            } catch (_: Exception) { false }
-        }
+    private fun saveFile(name: String, content: String, mime: String): Boolean {
+        val type = mime.substringBefore(';').trim().lowercase()
+        if (type !in SAVE_MIMES) return false
+        val safeName = name.replace(Regex("[^\\w.\\- ]"), "_").take(80).ifBlank { "minhas-despesas" }
+        return try {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                put(MediaStore.Downloads.MIME_TYPE, type)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
+            contentResolver.openOutputStream(uri)?.use { it.write(content.toByteArray(Charsets.UTF_8)) }
+            values.clear(); values.put(MediaStore.Downloads.IS_PENDING, 0)
+            contentResolver.update(uri, values, null, null)
+            true
+        } catch (_: Exception) { false }
     }
 }
