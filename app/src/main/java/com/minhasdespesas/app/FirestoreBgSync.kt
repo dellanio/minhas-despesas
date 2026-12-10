@@ -69,7 +69,6 @@ object FirestoreBgSync {
         if (s.value <= 0.0) return
 
         val hash = ExpenseClassifier.smsHash(body)
-        val raw = body.take(400)
 
         val opObj = if (s.installmentTotal >= 2) {
             val startYm = shiftMonth(s.date.take(7), -(s.installmentCurrent - 1).coerceAtLeast(0))
@@ -93,7 +92,6 @@ object FirestoreBgSync {
                 .put("layoutId", "generic")
                 .put("smsHash", hash)
                 .put("smsTs", ts)
-                .put("raw", raw)
                 .put("from", from)
                 .put("pkg", pkg)
                 .put("mkey", s.mkey)
@@ -116,7 +114,6 @@ object FirestoreBgSync {
                 .put("bank", s.bank)
                 .put("smsHash", hash)
                 .put("smsTs", ts)
-                .put("raw", raw)
                 .put("from", from)
                 .put("pkg", pkg)
                 .put("mkey", s.mkey)

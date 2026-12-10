@@ -716,8 +716,10 @@ function onUser(u) {
 }
 const userRef = (...p) => cloud.fb.F.doc(cloud.fb.db, 'users', cloud.user.uid, ...p);
 const stableJSON = (o) => Array.isArray(o) ? `[${o.map(stableJSON).join(',')}]` : o && typeof o === 'object' ? `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${stableJSON(o[k])}`).join(',')}}` : JSON.stringify(o);
-const hashObj = (o) => smsHash(stableJSON(o));
-const plain = (o) => JSON.parse(JSON.stringify(o));
+/* 'raw' (texto original de SMS/notificação) fica só no aparelho: nunca vai para a nuvem e não entra no hash de sincronização. */
+const noRaw = (o) => { if (!o || typeof o !== 'object' || !('raw' in o)) return o; const { raw, ...rest } = o; return rest; };
+const hashObj = (o) => smsHash(stableJSON(noRaw(o)));
+const plain = (o) => JSON.parse(JSON.stringify(noRaw(o)));
 const safeId = (id) => String(id).replace(/\//g, '_');
 function collItems(k) { return k === 'merchants' ? Object.values(state.merchants).map((o) => [safeId(o.key), o]) : state[k].map((o) => [safeId(o.id), o]); }
 function persistSynced() { if (cloud.user) localStorage.setItem('md-sync-' + cloud.user.uid, JSON.stringify(cloud.synced)); }
@@ -727,7 +729,7 @@ function upsertLocal(k, id, data) {
   if (k === 'exps' && state.recs.some((r) => safeId(r.id) === id)) return;
   if (k === 'recs') state.exps = state.exps.filter((e) => safeId(e.id) !== id);
   const arr = state[k]; const i = arr.findIndex((x) => safeId(x.id) === id);
-  if (i >= 0) arr[i] = data; else arr.push(data);
+  if (i >= 0) arr[i] = (arr[i].raw && !data.raw) ? { ...data, raw: arr[i].raw } : data; else arr.push(data);
 }
 function removeLocal(k, id) {
   if (k === 'merchants') { for (const key in state.merchants) if (safeId(key) === id) delete state.merchants[key]; return; }
