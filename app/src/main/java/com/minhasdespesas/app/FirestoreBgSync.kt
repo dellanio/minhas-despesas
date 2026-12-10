@@ -36,7 +36,7 @@ object FirestoreBgSync {
             .putString(KEY_API_KEY, apiKey.trim())
             .putString(KEY_PROJECT_ID, projectId.trim())
             .putString(KEY_UID, uid.trim())
-            .putString(KEY_REFRESH, refreshToken.trim())
+            .putSecret(KEY_REFRESH, refreshToken.trim())
         if (prevUid != uid.trim()) {
             edit.remove(KEY_ID_TOKEN).putLong(KEY_EXPIRES_AT, 0L)
         }
@@ -138,14 +138,14 @@ object FirestoreBgSync {
         val appCtx = ctx.applicationContext
         synchronized(this) {
             val sp = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val cur = try { JSONArray(sp.getString(KEY_OPS, "[]")) } catch (_: Exception) { JSONArray() }
+            val cur = try { JSONArray(sp.getSecret(KEY_OPS, "[]")) } catch (_: Exception) { JSONArray() }
             val next = JSONArray()
             for (i in 0 until cur.length()) {
                 val o = cur.optJSONObject(i) ?: continue
                 if (o.optString("docId") != itemId) next.put(o)
             }
             next.put(JSONObject().put("op", "delete").put("docId", itemId))
-            sp.edit().putString(KEY_OPS, next.toString()).commit()
+            sp.edit().putSecret(KEY_OPS, next.toString()).commit()
         }
         triggerAsyncFlush(appCtx)
     }
@@ -153,14 +153,14 @@ object FirestoreBgSync {
     @Synchronized
     private fun appendOp(ctx: Context, op: JSONObject) {
         val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val cur = try { JSONArray(sp.getString(KEY_OPS, "[]")) } catch (_: Exception) { JSONArray() }
+        val cur = try { JSONArray(sp.getSecret(KEY_OPS, "[]")) } catch (_: Exception) { JSONArray() }
         cur.put(op)
         val trimmed = if (cur.length() > 250) {
             val t = JSONArray()
             for (i in cur.length() - 250 until cur.length()) t.put(cur.get(i))
             t
         } else cur
-        sp.edit().putString(KEY_OPS, trimmed.toString()).commit()
+        sp.edit().putSecret(KEY_OPS, trimmed.toString()).commit()
     }
 
     private fun triggerAsyncFlush(ctx: Context) {
@@ -194,13 +194,13 @@ object FirestoreBgSync {
         val apiKey = sp.getString(KEY_API_KEY, "") ?: ""
         val projectId = sp.getString(KEY_PROJECT_ID, "") ?: ""
         val uid = sp.getString(KEY_UID, "") ?: ""
-        val refresh = sp.getString(KEY_REFRESH, "") ?: ""
+        val refresh = sp.getSecret(KEY_REFRESH, "") ?: ""
         if (apiKey.isBlank() || projectId.isBlank() || uid.isBlank() || refresh.isBlank()) {
             return true // Sem login Firebase ainda; WebView sincronizara no primeiro login
         }
 
         val snapshot: List<JSONObject> = synchronized(this) {
-            val arr = try { JSONArray(sp.getString(KEY_OPS, "[]")) } catch (_: Exception) { JSONArray() }
+            val arr = try { JSONArray(sp.getSecret(KEY_OPS, "[]")) } catch (_: Exception) { JSONArray() }
             val list = mutableListOf<JSONObject>()
             for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { list.add(it) }
             list
@@ -229,14 +229,14 @@ object FirestoreBgSync {
 
         if (completedIds.isNotEmpty()) {
             synchronized(this) {
-                val cur = try { JSONArray(sp.getString(KEY_OPS, "[]")) } catch (_: Exception) { JSONArray() }
+                val cur = try { JSONArray(sp.getSecret(KEY_OPS, "[]")) } catch (_: Exception) { JSONArray() }
                 val rem = JSONArray()
                 for (i in 0 until cur.length()) {
                     val o = cur.optJSONObject(i) ?: continue
                     val sig = "${o.optString("op")}|${o.optString("docId")}"
                     if (!completedIds.contains(sig)) rem.put(o)
                 }
-                sp.edit().putString(KEY_OPS, rem.toString()).commit()
+                sp.edit().putSecret(KEY_OPS, rem.toString()).commit()
             }
         }
         return allSucceeded
@@ -288,7 +288,7 @@ object FirestoreBgSync {
         val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         if (!forceRefresh) {
-            val cached = sp.getString(KEY_ID_TOKEN, null)
+            val cached = sp.getSecret(KEY_ID_TOKEN, null)
             val exp = sp.getLong(KEY_EXPIRES_AT, 0L)
             if (!cached.isNullOrBlank() && exp - now > 120_000L) return cached
         }
@@ -310,8 +310,8 @@ object FirestoreBgSync {
             val expiresIn = json.optLong("expires_in", 3600L)
             if (newIdToken.isBlank()) return null
             sp.edit()
-                .putString(KEY_ID_TOKEN, newIdToken)
-                .putString(KEY_REFRESH, newRefresh)
+                .putSecret(KEY_ID_TOKEN, newIdToken)
+                .putSecret(KEY_REFRESH, newRefresh)
                 .putLong(KEY_EXPIRES_AT, now + expiresIn * 1000L)
                 .commit()
             newIdToken
