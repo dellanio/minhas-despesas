@@ -714,6 +714,37 @@ async function initFirebase() {
     refreshCloudUI();
   }
 }
+/* Login com Google: só no app Android (seletor de contas do sistema). O ID de cliente web do projeto é
+   descoberto pela própria API do Firebase e guardado; também pode vir de GOOGLE_WEB_CLIENT_ID em firebase-config.js. */
+const googleAvailable = () => !!(NATIVE && Android.googleSignIn);
+async function googleClientId() {
+  const cfg = getFbConfig();
+  const fixed = typeof GOOGLE_WEB_CLIENT_ID === 'string' ? GOOGLE_WEB_CLIENT_ID : '';
+  const ok = (v) => /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(v || '');
+  if (ok(fixed)) return fixed;
+  const key = 'md-gclient-' + cfg.projectId;
+  const saved = localStorage.getItem(key);
+  if (ok(saved)) return saved;
+  const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=' + encodeURIComponent(cfg.apiKey), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ providerId: 'google.com', continueUri: 'https://' + cfg.authDomain + '/__/auth/handler' }),
+  });
+  if (!r.ok) return '';
+  const j = await r.json();
+  const id = new URL(j.authUri || 'https://x/').searchParams.get('client_id');
+  if (!ok(id)) return '';
+  localStorage.setItem(key, id);
+  return id;
+}
+window.onGoogleResult = async (idToken, err) => {
+  if (err) return fbErr(err === 'cancelado' ? '' : err);
+  try {
+    fbErr('Entrando…');
+    const { Au, auth } = cloud.fb;
+    await Au.signInWithCredential(auth, Au.GoogleAuthProvider.credential(idToken));
+    toast('Conectado à nuvem');
+  } catch (e) { fbErr(e && e.code === 'auth/operation-not-allowed' ? 'Ative o login com Google no Firebase (Authentication › Sign-in method).' : fbMsg(e)); }
+};
 function onUser(u) {
   cloud.unsub.forEach((f) => f()); cloud.unsub = []; cloud.loaded = {};
   cloud.user = u;
@@ -1180,7 +1211,7 @@ function viewNuvem() {
   if (!cloud.user) return `<div class="raw"><b>Projeto ${esc(cfg.projectId)}</b>Entre com e-mail e senha. Na primeira vez, toque em “Criar conta”. Os lançamentos que já estão no celular são enviados para a nuvem.</div>
     <label class="field"><span>E-mail</span><input type="email" id="fbEmail" autocomplete="email" inputmode="email" /></label>
     <label class="field"><span>Senha</span><input type="password" id="fbPass" autocomplete="current-password" /></label>
-    ${err}<div class="stack"><button class="btn btn-primary" data-action="fb-login">Entrar</button><button class="btn btn-soft" data-action="fb-signup">Criar conta</button>
+    ${err}<div class="stack">${googleAvailable() ? '<button class="btn btn-primary" data-action="fb-google">Entrar com o Google</button><p class="note" style="text-align:center;margin:0">ou com e-mail e senha</p>' : ''}<button class="btn ${googleAvailable() ? 'btn-soft' : 'btn-primary'}" data-action="fb-login">Entrar</button><button class="btn btn-soft" data-action="fb-signup">Criar conta</button>
     <button class="btn btn-danger" data-action="fb-reset" style="height:44px;font-size:14px">Esqueci minha senha</button></div>
     <p class="note"><button class="link" data-action="fb-clear">Trocar configuração do Firebase</button></p>`;
   const st = { ok: '✅ Sincronizado', syncing: '🔄 Sincronizando…', erro: '⚠️ Erro na sincronização' }[cloud.status] || '☁️ Conectado';
@@ -1867,6 +1898,14 @@ const actions = {
     location.reload();
   },
   'fb-retry': () => { cloud.fb = null; cloud.msg = ''; initFirebase(); },
+  'fb-google': async () => {
+    try {
+      fbErr('Abrindo o Google…');
+      const id = await googleClientId();
+      if (!id) return fbErr('Ative o login com Google no Firebase (Authentication › Sign-in method › Google) e tente de novo.');
+      Android.googleSignIn(id);
+    } catch (e) { fbErr(fbMsg(e)); }
+  },
   'fb-login': async () => {
     const email = $('#fbEmail').value.trim(), pass = $('#fbPass').value;
     if (!email || !pass) return fbErr('Informe e-mail e senha.');

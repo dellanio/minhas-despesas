@@ -10,4 +10,6 @@ window.FIREBASE_CONFIG = {
   storageBucket: "SEU_PROJETO.firebasestorage.app",
   messagingSenderId: "000000000000",
   appId: "1:000000000000:web:0000000000000000000000"
+  // Opcional: ID de cliente web do login com Google (normalmente descoberto sozinho pelo app)
 };
+// window.GOOGLE_WEB_CLIENT_ID = "000000000000-xxxx.apps.googleusercontent.com";

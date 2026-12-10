@@ -116,6 +116,10 @@ tasks.named("preBuild") { dependsOn(checkFirebaseSdk) }
 
 dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
+    // Login com Google pelo seletor de contas do sistema (Credential Manager)
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

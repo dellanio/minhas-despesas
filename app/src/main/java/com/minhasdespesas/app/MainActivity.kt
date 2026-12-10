@@ -330,6 +330,19 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun takeDismissed(): String = SmsStore.takeDismissed(this@MainActivity)
 
+        /** Abre o seletor de contas Google. O resultado volta por window.onGoogleResult(idToken, erro). */
+        @JavascriptInterface
+        fun googleSignIn(webClientId: String) {
+            if (!Regex("^[0-9]+-[a-z0-9]+\\.apps\\.googleusercontent\\.com$").matches(webClientId)) {
+                js("window.onGoogleResult&&onGoogleResult('', 'ID de cliente inválido.')"); return
+            }
+            runOnUiThread {
+                GoogleSignIn.start(this@MainActivity, webClientId) { token, err ->
+                    js("window.onGoogleResult&&onGoogleResult(" + JSONObject.quote(token ?: "") + "," + JSONObject.quote(err ?: "") + ")")
+                }
+            }
+        }
+
         @JavascriptInterface
         fun takeLaunchAction(): String {
             val a = pendingAction ?: ""
