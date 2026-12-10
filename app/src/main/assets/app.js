@@ -716,8 +716,10 @@ function onUser(u) {
 }
 const userRef = (...p) => cloud.fb.F.doc(cloud.fb.db, 'users', cloud.user.uid, ...p);
 const stableJSON = (o) => Array.isArray(o) ? `[${o.map(stableJSON).join(',')}]` : o && typeof o === 'object' ? `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${stableJSON(o[k])}`).join(',')}}` : JSON.stringify(o);
-const hashObj = (o) => smsHash(stableJSON(o));
-const plain = (o) => JSON.parse(JSON.stringify(o));
+/* 'raw' (texto original de SMS/notificação) fica só no aparelho: nunca vai para a nuvem e não entra no hash de sincronização. */
+const noRaw = (o) => { if (!o || typeof o !== 'object' || !('raw' in o)) return o; const { raw, ...rest } = o; return rest; };
+const hashObj = (o) => smsHash(stableJSON(noRaw(o)));
+const plain = (o) => JSON.parse(JSON.stringify(noRaw(o)));
 const safeId = (id) => String(id).replace(/\//g, '_');
 function collItems(k) { return k === 'merchants' ? Object.values(state.merchants).map((o) => [safeId(o.key), o]) : state[k].map((o) => [safeId(o.id), o]); }
 function persistSynced() { if (cloud.user) localStorage.setItem('md-sync-' + cloud.user.uid, JSON.stringify(cloud.synced)); }
@@ -727,7 +729,7 @@ function upsertLocal(k, id, data) {
   if (k === 'exps' && state.recs.some((r) => safeId(r.id) === id)) return;
   if (k === 'recs') state.exps = state.exps.filter((e) => safeId(e.id) !== id);
   const arr = state[k]; const i = arr.findIndex((x) => safeId(x.id) === id);
-  if (i >= 0) arr[i] = data; else arr.push(data);
+  if (i >= 0) arr[i] = (arr[i].raw && !data.raw) ? { ...data, raw: arr[i].raw } : data; else arr.push(data);
 }
 function removeLocal(k, id) {
   if (k === 'merchants') { for (const key in state.merchants) if (safeId(key) === id) delete state.merchants[key]; return; }
@@ -1290,7 +1292,10 @@ function openSettings() {
   const on = smsOn();
   const non = notifOn();
   const pnon = postNotifOn();
+  const lockAvail = NATIVE && Android.isLockAvailable && Android.isLockAvailable();
+  const lockOn = lockAvail && Android.isLockEnabled();
   openSheet(`<h3>Captura e dados</h3>
+    ${lockAvail ? `<div class="sec-label">Segurança</div><div class="card" style="background:var(--surface2)"><button class="set-row" data-action="toggle-lock"><span class="si">🔒</span><div>Bloquear o app<small>${lockOn ? 'Ativado: pede PIN, padrão ou biometria ao abrir' : 'Pedir PIN, padrão ou biometria do aparelho ao abrir'}</small></div></button></div>` : ''}
     <div class="sec-label">Leitura de compras</div>
     <div class="card" style="background:var(--surface2)">
       ${!NATIVE ? `<div class="set-row"><span class="si">ℹ️</span><div>Leitura automática indisponível<small>Funciona só no app Android instalado</small></div></div>`
@@ -1635,6 +1640,7 @@ const actions = {
   wipe: () => { if (!confirm('Apagar TODOS os dados (também na nuvem, se conectado)? Não pode ser desfeito.')) return; state = emptyState(); save(); closeSheet(); ui.filter = 'all'; go('home'); toast('Dados apagados'); },
   install: async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; closeSheet(); },
   'sms-enable': () => { if (NATIVE && smsSupported()) Android.requestSmsPermission(); else toast('Disponível apenas na versão direta Android'); },
+  'toggle-lock': () => { if (!NATIVE || !Android.setLockEnabled) return; Android.setLockEnabled(!Android.isLockEnabled()); toast(Android.isLockEnabled() ? 'Bloqueio ativado' : 'Bloqueio desativado'); openSettings(); },
   'notif-disclosure': () => openNotifDisclosure(),
   'notif-enable': () => { closeSheet(); if (NATIVE && Android.requestNotificationAccess) Android.requestNotificationAccess(); else toast('Disponível apenas no app Android'); },
   'post-notif-enable': () => { if (NATIVE && Android.requestPostNotifications) Android.requestPostNotifications(); },

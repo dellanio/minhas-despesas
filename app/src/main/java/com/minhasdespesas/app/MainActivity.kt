@@ -3,6 +3,7 @@ package com.minhasdespesas.app
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.Intent
@@ -11,6 +12,8 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
+import android.view.View
 import android.provider.MediaStore
 import android.provider.Settings
 import android.provider.Telephony
@@ -38,11 +41,14 @@ class MainActivity : Activity() {
         var current: WeakReference<MainActivity>? = null
         private const val REQ_SMS = 10
         private const val REQ_FILE = 11
+        private const val REQ_UNLOCK = 12
         private const val APP_URL = "https://appassets.androidplatform.net/assets/index.html"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Esconde o conteudo no recents e bloqueia screenshots/gravacao de tela
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         Notifier.createChannel(this)
         assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -55,6 +61,7 @@ class MainActivity : Activity() {
         web.settings.domStorageEnabled = true
         web.settings.allowFileAccess = false
         web.settings.allowContentAccess = true
+        web.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
         // A ponte so fica ao alcance do conteudo do proprio app: a WebView carrega apenas os assets em
         // appassets.androidplatform.net (links externos abrem fora, em shouldOverrideUrlLoading) e a CSP
         // do index.html proibe iframes, scripts inline e scripts de outras origens.
@@ -67,6 +74,7 @@ class MainActivity : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url
                 if (url.host == "appassets.androidplatform.net") return false
+                if (url.scheme != "https" && url.scheme != "http") return true
                 try { startActivity(Intent(Intent.ACTION_VIEW, url)) } catch (_: Exception) { }
                 return true
             }
@@ -119,6 +127,30 @@ class MainActivity : Activity() {
         }
         web.loadUrl(APP_URL)
         handleIntent(intent)
+        if (isLockEnabled()) { web.visibility = View.INVISIBLE; locked = true }
+    }
+
+    // ---- Trava do app (PIN/biometria/padrao do aparelho) ----
+    private var locked = false
+    private var lastUnlockAt = 0L
+    private val LOCK_GRACE_MS = 30_000L
+
+    private fun isLockEnabled() = getSharedPreferences("app", MODE_PRIVATE).getBoolean("lock", false)
+    private fun deviceSecure() = getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+
+    private fun requestUnlock() {
+        if (!isLockEnabled() || !deviceSecure()) { unlocked(); return }
+        val km = getSystemService(KeyguardManager::class.java)
+        @Suppress("DEPRECATION")
+        val i = km.createConfirmDeviceCredentialIntent("Minhas Despesas", "Confirme sua identidade para abrir o app")
+        if (i == null) { unlocked(); return }
+        try { startActivityForResult(i, REQ_UNLOCK) } catch (_: Exception) { unlocked() }
+    }
+
+    private fun unlocked() {
+        locked = false
+        lastUnlockAt = System.currentTimeMillis()
+        if (::web.isInitialized) web.visibility = View.VISIBLE
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -129,7 +161,7 @@ class MainActivity : Activity() {
             intent.removeExtra("notif_id")
         }
         val editId = intent.getStringExtra("edit_id")
-        if (!editId.isNullOrBlank()) {
+        if (!editId.isNullOrBlank() && Regex("^[A-Za-z0-9_-]{1,64}$").matches(editId)) {
             pendingEditId = editId
             intent.removeExtra("edit_id")
         }
@@ -138,6 +170,12 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         current = WeakReference(this)
+        if (isLockEnabled() && deviceSecure()) {
+            if (!locked && System.currentTimeMillis() - lastUnlockAt > LOCK_GRACE_MS) {
+                locked = true; web.visibility = View.INVISIBLE
+            }
+            if (locked) { requestUnlock(); return }
+        } else if (locked) unlocked()
         js("window.onPermissionResult&&onPermissionResult();window.onNativeSms&&onNativeSms()")
     }
 
@@ -161,6 +199,10 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_UNLOCK) {
+            if (resultCode == RESULT_OK) unlocked() else finish()
+            return
+        }
         if (requestCode == REQ_FILE) {
             fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
             fileCallback = null
@@ -200,6 +242,19 @@ class MainActivity : Activity() {
     }
 
     inner class Bridge {
+        @JavascriptInterface
+        fun isLockAvailable(): Boolean = deviceSecure()
+
+        @JavascriptInterface
+        fun isLockEnabled(): Boolean = this@MainActivity.isLockEnabled()
+
+        @JavascriptInterface
+        fun setLockEnabled(on: Boolean) {
+            if (on && !deviceSecure()) return
+            getSharedPreferences("app", MODE_PRIVATE).edit().putBoolean("lock", on).apply()
+            lastUnlockAt = System.currentTimeMillis()
+        }
+
         @JavascriptInterface
         fun isSmsSupported(): Boolean = BuildConfig.SMS_ENABLED
 

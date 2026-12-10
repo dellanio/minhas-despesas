@@ -78,7 +78,7 @@ object SmsStore {
         val cents = extractAmountCents(normBody)
         val senderKey = pkg.ifBlank { from.trim().lowercase() }
 
-        val recentArr = try { JSONArray(sp.getString(KEY_RECENT, "[]")) } catch (_: Exception) { JSONArray() }
+        val recentArr = try { JSONArray(sp.getSecret(KEY_RECENT, "[]")) } catch (_: Exception) { JSONArray() }
         val prunedRecent = JSONArray()
         var isDup = false
 
@@ -108,7 +108,7 @@ object SmsStore {
         }
 
         if (isDup) {
-            sp.edit().putString(KEY_RECENT, prunedRecent.toString()).commit()
+            sp.edit().putSecret(KEY_RECENT, prunedRecent.toString()).commit()
             return null
         }
 
@@ -121,7 +121,7 @@ object SmsStore {
         )
 
         val itemId = "n_${ts.toString(36)}_${UUID.randomUUID().toString().replace("-", "").take(6)}"
-        val arr = try { JSONArray(sp.getString(KEY, "[]")) } catch (_: Exception) { JSONArray() }
+        val arr = try { JSONArray(sp.getSecret(KEY, "[]")) } catch (_: Exception) { JSONArray() }
         arr.put(
             JSONObject()
                 .put("id", itemId)
@@ -138,8 +138,8 @@ object SmsStore {
         } else arr
 
         sp.edit()
-            .putString(KEY, trimmed.toString())
-            .putString(KEY_RECENT, prunedRecent.toString())
+            .putSecret(KEY, trimmed.toString())
+            .putSecret(KEY_RECENT, prunedRecent.toString())
             .commit()
         return itemId
     }
@@ -147,13 +147,13 @@ object SmsStore {
     @Synchronized
     fun markDismissed(ctx: Context, itemId: String, body: String, ts: Long) {
         val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val pending = try { JSONArray(sp.getString(KEY, "[]")) } catch (_: Exception) { JSONArray() }
+        val pending = try { JSONArray(sp.getSecret(KEY, "[]")) } catch (_: Exception) { JSONArray() }
         val kept = JSONArray()
         for (i in 0 until pending.length()) {
             val obj = pending.optJSONObject(i) ?: continue
             if (obj.optString("id") != itemId) kept.put(obj)
         }
-        val dismissed = try { JSONArray(sp.getString(KEY_DISMISSED, "[]")) } catch (_: Exception) { JSONArray() }
+        val dismissed = try { JSONArray(sp.getSecret(KEY_DISMISSED, "[]")) } catch (_: Exception) { JSONArray() }
         dismissed.put(
             JSONObject()
                 .put("id", itemId)
@@ -161,24 +161,24 @@ object SmsStore {
                 .put("ts", ts)
         )
         sp.edit()
-            .putString(KEY, kept.toString())
-            .putString(KEY_DISMISSED, dismissed.toString())
+            .putSecret(KEY, kept.toString())
+            .putSecret(KEY_DISMISSED, dismissed.toString())
             .commit()
     }
 
     @Synchronized
     fun takeDismissed(ctx: Context): String {
         val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val s = sp.getString(KEY_DISMISSED, "[]") ?: "[]"
-        sp.edit().putString(KEY_DISMISSED, "[]").commit()
+        val s = sp.getSecret(KEY_DISMISSED, "[]") ?: "[]"
+        sp.edit().putSecret(KEY_DISMISSED, "[]").commit()
         return s
     }
 
     @Synchronized
     fun takeAll(ctx: Context): String {
         val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val s = sp.getString(KEY, "[]") ?: "[]"
-        sp.edit().putString(KEY, "[]").commit()
+        val s = sp.getSecret(KEY, "[]") ?: "[]"
+        sp.edit().putSecret(KEY, "[]").commit()
         return s
     }
 }
