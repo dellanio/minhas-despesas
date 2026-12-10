@@ -53,7 +53,7 @@ class MainActivity : Activity() {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         Notifier.createChannel(this)
         ReminderScheduler.update(this)
-        rebindListener()
+        Thread { if (hasNotificationAccessNow()) awaitListener() }.start()
         assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
@@ -228,13 +228,42 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Depois de atualizar o app o Android pode deixar o leitor de notificações desligado; pede para reconectar. */
+    /**
+     * Depois de atualizar/instalar o app o Android pode deixar o leitor de notificações sem conexão, mesmo com o acesso
+     * concedido. Pede para reconectar; se não adiantar, desliga e liga o componente (o jeito que força o Android a religar).
+     */
     private fun rebindListener() {
         try {
             val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: ""
             if (flat.contains(packageName)) android.service.notification.NotificationListenerService.requestRebind(
                 android.content.ComponentName(this, PushNotificationListener::class.java))
         } catch (_: Exception) {}
+    }
+
+    private fun hasNotificationAccessNow(): Boolean =
+        (Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: "").split(":").any { it.startsWith("$packageName/") }
+
+    private fun toggleListenerComponent() {
+        try {
+            val cn = android.content.ComponentName(this, PushNotificationListener::class.java)
+            packageManager.setComponentEnabledSetting(cn, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+            packageManager.setComponentEnabledSetting(cn, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+        } catch (_: Exception) {}
+    }
+
+    /** Espera (até ~8 s) o leitor conectar, religando-o se preciso. Chamar fora da thread principal. */
+    private fun awaitListener(): PushNotificationListener? {
+        fun waitFor(ms: Long): PushNotificationListener? {
+            val end = System.currentTimeMillis() + ms
+            while (System.currentTimeMillis() < end) { PushNotificationListener.instance?.let { return it }; Thread.sleep(150) }
+            return PushNotificationListener.instance
+        }
+        PushNotificationListener.instance?.let { return it }
+        rebindListener()
+        waitFor(2500)?.let { return it }
+        toggleListenerComponent()
+        rebindListener()
+        return waitFor(5000)
     }
 
     fun notifyJs() = runOnUiThread { js("window.onNativeSms&&onNativeSms()") }
@@ -305,7 +334,7 @@ class MainActivity : Activity() {
         fun hasNotificationAccess(): Boolean {
             val pkg = packageName
             val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: ""
-            return flat.contains(pkg)
+            return flat.split(":").any { it.startsWith("$pkg/") }
         }
 
         @JavascriptInterface
@@ -325,7 +354,8 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun scanActiveNotifications(): String {
             if (!hasNotificationAccess()) return "Ative primeiro o acesso às notificações."
-            val l = PushNotificationListener.instance ?: run { rebindListener(); return "O leitor está reconectando. Tente de novo em alguns segundos." }
+            val l = awaitListener()
+                ?: return "O Android não conectou o leitor. Desative e ative de novo o acesso às notificações em Configurações > Notificações > Acesso a notificações, e tente outra vez."
             return l.scanActive()
         }
 

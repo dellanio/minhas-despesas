@@ -1851,7 +1851,7 @@ const actions = {
   'push-apps': () => openPushAppsSheet(),
   'push-scan': () => {
     if (!NATIVE || !Android.scanActiveNotifications) return toast('Disponível apenas no app Android');
-    toast(Android.scanActiveNotifications()); setTimeout(pullPending, 400);
+    toast('Lendo notificações…'); setTimeout(() => { toast(Android.scanActiveNotifications()); setTimeout(pullPending, 400); }, 60);
   },
   'push-diag': () => {
     if (!NATIVE || !Android.getPushDiagnostics) return toast('Disponível apenas no app Android');
