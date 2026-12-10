@@ -24,6 +24,8 @@ object FirestoreBgSync {
     private const val KEY_EXPIRES_AT = "expires_at"
     private const val KEY_OPS = "ops"
     private const val JOB_ID = 9401
+    // Mesmo origin da WebView: a API key do Firebase e restrita por HTTP referrer a este valor
+    private const val APP_REFERER = "https://appassets.androidplatform.net/"
 
     private val executor = Executors.newSingleThreadExecutor()
 
@@ -296,6 +298,7 @@ object FirestoreBgSync {
                 readTimeout = 10_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                setRequestProperty("Referer", APP_REFERER)
             }
             val form = "grant_type=refresh_token&refresh_token=${URLEncoder.encode(refreshToken, "UTF-8")}"
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(form) }
@@ -329,6 +332,7 @@ object FirestoreBgSync {
             connectTimeout = 10_000
             readTimeout = 10_000
             setRequestProperty("Authorization", "Bearer $idToken")
+            setRequestProperty("Referer", APP_REFERER)
             if (methodOverride != null) setRequestProperty("X-HTTP-Method-Override", methodOverride)
             if (jsonBody != null) {
                 doOutput = true
