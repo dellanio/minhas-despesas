@@ -1,10 +1,14 @@
 # Avisa (com pull request) quando sair versao nova ou correcao de seguranca das dependencias.
+# cooldown: espera alguns dias antes de propor uma versao recem-publicada (protege contra pacote
+# malicioso ou com defeito logo apos o lancamento). Atualizacoes de seguranca nao esperam.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       firebase:
         patterns: ["firebase", "@firebase/*"]
@@ -12,7 +16,15 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
   - package-ecosystem: gradle
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      # bcprov, bcpkix e bcutil precisam subir juntas.
+      bouncycastle:
+        patterns: ["org.bouncycastle:*"]
