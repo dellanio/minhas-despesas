@@ -7,7 +7,7 @@ buildscript {
     // para o classpath do lint em app/build.gradle.kts. Revise ao atualizar o AGP.
     val buildToolFixes = listOf(
         "org.bouncycastle:bcprov-jdk18on:1.85",
-        "org.bouncycastle:bcpkix-jdk18on:1.85",
+        "org.bouncycastle:bcpkix-jdk18on:1.87",
         "org.bouncycastle:bcutil-jdk18on:1.85",
         "com.google.guava:guava:33.7.2-jre",
         "org.apache.commons:commons-lang3:3.18.0",
