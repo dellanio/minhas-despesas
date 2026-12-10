@@ -23,7 +23,7 @@
 ## ⬇️ Download
 
 - **Android APK (`v1.2.0`, `direct` flavor — SMS + Notifications):** download [`MinhasDespesas-v1.2.0-direct.apk`](https://github.com/dellanio/minhas-despesas/releases/download/v1.2.0/MinhasDespesas-v1.2.0-direct.apk) or open the [latest GitHub Release](https://github.com/dellanio/minhas-despesas/releases/latest).
-  - Works offline out of the box (no Firebase key bundled). If you want cloud sync, paste your own `firebaseConfig` in **More → Cloud (Firebase)**.
+  - Works offline out of the box (no Firebase key bundled). For cloud sync, the wizard in **More → Cloud (Firebase)** helps you create and connect your own project.
   - To install on Android 10+, open the downloaded `.apk` and allow **Install unknown apps** if prompted.
 - **Google Play (`play` flavor — Closed Testing / Alpha):** join via [Google Play Testing](https://play.google.com/apps/testing/com.planoplusdev.minhasdespesas) (Push notifications only; SMS permissions removed to comply with Play policy).
 
@@ -79,11 +79,14 @@ An Android app that records spending with as little typing as possible. It reads
 
 ### 1. Firebase (only if you want sync)
 
-1. Create a project at the [Firebase console](https://console.firebase.google.com).
-2. Enable **Authentication → Email/Password** and create a **Firestore** database.
-3. Publish the rules from `firestore.rules`.
-4. Add a **Web app** and copy its `firebaseConfig`.
-5. Either paste it in the app (**More → Cloud (Firebase)**) or copy `app/src/main/assets/firebase-config.example.js` to `firebase-config.js` (ignored by Git) and fill it in. The example only has placeholders; Firebase is only initialized after you provide your own configuration.
+No Firebase project is bundled with the app: each person connects their own. In **More → Cloud**, a wizard walks through 4 steps:
+
+1. Create a project in the [Firebase console](https://console.firebase.google.com) (the free Spark plan is enough).
+2. Enable **Authentication → Email/password**.
+3. Create the **Firestore** database and publish the rules. The **Copy the rules** button copies this repository's `firestore.rules`, which ships inside the app.
+4. Register a **Web app** and paste its `firebaseConfig` into the app.
+
+The configuration stays on the device. The build never packages a `firebase-config.js`, even if one exists in the assets folder, and `ci/verificar-apk.sh` rejects any APK that contains one.
 
 The web `firebaseConfig` is a public identifier; security comes from the Firestore rules and login. Never commit a service account key.
 

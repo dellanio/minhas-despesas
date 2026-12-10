@@ -23,7 +23,7 @@
 ## ⬇️ Download
 
 - **APK Android (`v1.2.0`, flavor `direct` — SMS + Notificações):** baixe [`MinhasDespesas-v1.2.0-direct.apk`](https://github.com/dellanio/minhas-despesas/releases/download/v1.2.0/MinhasDespesas-v1.2.0-direct.apk) ou acesse a página de [Releases do GitHub](https://github.com/dellanio/minhas-despesas/releases/latest).
-  - Funciona 100% offline sem configuração prévia (nenhuma chave Firebase vem embutida). Se quiser sincronizar na nuvem, cole o seu `firebaseConfig` em **Mais → Nuvem (Firebase)**.
+  - Funciona 100% offline sem configuração prévia (nenhuma chave Firebase vem embutida). Para sincronizar na nuvem, o assistente em **Mais → Nuvem (Firebase)** ajuda a criar e conectar o seu próprio projeto.
   - Para instalar no Android 10+, abra o `.apk` baixado e autorize **Instalar apps desconhecidos** se solicitado.
 - **Google Play (flavor `play` — Teste fechado / Alpha):** participe pelo link de [Testes do Google Play](https://play.google.com/apps/testing/com.planoplusdev.minhasdespesas) (apenas notificações push; permissões de SMS removidas conforme política da loja).
 
@@ -79,11 +79,14 @@ Um app Android que registra os gastos com o mínimo de digitação. Ele lê os a
 
 ### 1. Firebase (só se quiser sincronizar)
 
-1. Crie um projeto no [console do Firebase](https://console.firebase.google.com).
-2. Ative **Authentication → E-mail/senha** e crie um banco **Firestore**.
-3. Publique as regras de `firestore.rules`.
-4. Adicione um **app Web** e copie o `firebaseConfig`.
-5. Cole no app (**Mais → Nuvem (Firebase)**) ou copie `app/src/main/assets/firebase-config.example.js` para `firebase-config.js` (ignorado pelo Git) e preencha. O exemplo só tem marcadores; o Firebase só é inicializado depois que você informar sua própria configuração.
+Nenhum projeto Firebase vem embutido no app: cada pessoa conecta o seu. Em **Mais → Nuvem**, um assistente guia os 4 passos:
+
+1. Criar um projeto no [console do Firebase](https://console.firebase.google.com) (o plano gratuito Spark basta).
+2. Ativar **Authentication → E-mail/senha**.
+3. Criar o banco **Firestore** e publicar as regras. O botão **Copiar as regras** copia o `firestore.rules` deste repositório, que vai dentro do app.
+4. Registrar um **app Web** e colar o `firebaseConfig` no app.
+
+A configuração fica só no aparelho. O build nunca empacota um `firebase-config.js`, mesmo que exista na pasta de assets, e o `ci/verificar-apk.sh` reprova o APK que levar um.
 
 O `firebaseConfig` web é um identificador público; a segurança vem das regras do Firestore e do login. Nunca versione uma chave de conta de serviço.
 

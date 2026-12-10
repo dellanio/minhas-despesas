@@ -1,12 +1,10 @@
 /* =====================================================================
    CONFIGURAÇÃO DO FIREBASE (opcional)
-   Vem de firebase-config.js (fora do Git; modelo em firebase-config.example.js).
-   Sem ele, o app funciona offline e a nuvem pode ser configurada em Mais › Nuvem.
+   Nenhum projeto vem embutido no app. Cada pessoa conecta o próprio Firebase pelo assistente em
+   Mais › Nuvem, e a configuração fica só neste aparelho. Sem ela, o app funciona offline.
    ===================================================================== */
-const FIREBASE_CONFIG = (() => {
-  const c = window.FIREBASE_CONFIG;
-  return c && c.apiKey && c.projectId && c.appId && !String(c.apiKey).startsWith('COLE_') ? c : null;
-})();
+const FB_CONSOLE = 'https://console.firebase.google.com/';
+const FB_WIZ_STEPS = 5; // apresentação + 4 passos
 
 /* ================= utilidades ================= */
 const $ = (s) => document.querySelector(s);
@@ -669,9 +667,10 @@ const FB_ERR = {
   'auth/invalid-credential': 'E-mail ou senha incorretos.', 'auth/wrong-password': 'E-mail ou senha incorretos.', 'auth/user-not-found': 'Conta não encontrada.',
   'auth/email-already-in-use': 'Este e-mail já tem conta. Use “Entrar”.', 'auth/weak-password': 'A senha precisa ter pelo menos 6 caracteres.',
   'auth/invalid-email': 'E-mail inválido.', 'auth/network-request-failed': 'Sem conexão com a internet.', 'auth/too-many-requests': 'Muitas tentativas. Aguarde alguns minutos.',
-  'auth/operation-not-allowed': 'Ative o login por e-mail/senha no Firebase (Authentication › Sign-in method).',
+  'auth/operation-not-allowed': 'Ative o login por e-mail/senha no Firebase (Authentication › Método de login › E-mail/senha).',
+  'auth/configuration-not-found': 'O Authentication ainda não foi ativado no seu Firebase. No console, abra Authentication, toque em “Vamos começar” e ative E-mail/senha.',
   'auth/invalid-api-key': 'apiKey inválida na configuração.', 'auth/api-key-not-valid.-please-pass-a-valid-api-key.': 'apiKey inválida na configuração.',
-  'permission-denied': 'Sem permissão no Firestore. Confira as regras de segurança.', 'unavailable': 'Firestore indisponível no momento (sem internet?).',
+  'permission-denied': 'Sem permissão no Firestore. Publique as regras do app (Mais › Nuvem › Trocar configuração › passo 3) no Firestore do seu projeto.', 'unavailable': 'Firestore indisponível no momento (sem internet?).',
 };
 const fbMsg = (e) => FB_ERR[e && e.code] || (e && e.message) || 'Erro desconhecido.';
 // Aceita só os campos de um firebaseConfig, no formato do Firebase e com domínio de login do próprio Firebase.
@@ -690,7 +689,7 @@ function cleanFbConfig(c) {
 }
 function getFbConfig() {
   try { const s = localStorage.getItem('md-fbcfg'); if (s) return cleanFbConfig(JSON.parse(s)); } catch (e) {}
-  return cleanFbConfig(FIREBASE_CONFIG);
+  return null;
 }
 function parseFbConfig(text) {
   const m = String(text).match(/\{[\s\S]*\}/);
@@ -1067,7 +1066,7 @@ function viewMais() {
     ${r('categorias', '🗂️', 'Categorias e subcategorias', `${catsOf('despesa').length} de despesa · ${catsOf('receita').length} de receita`)}
     ${r('estabelecimentos', '🏪', 'Estabelecimentos aprendidos', nm ? `${nm} lojas reconhecidas nos SMS` : 'O app aprende com suas correções')}
     ${r('layouts', '🧩', 'Layouts de SMS', `${state.layouts.length} modelos · ${state.smsFailed.length ? `${state.smsFailed.length} para revisar` : 'corrija leituras dos bancos'}`)}
-    ${r('nuvem', '☁️', 'Nuvem (Firebase)', cloud.user ? `Conectado · ${esc(cloud.user.email || '')}` : getFbConfig() ? 'Configurado · faça login' : 'Sincronize e faça backup automático')}
+    ${r('nuvem', '☁️', 'Nuvem (Firebase)', cloud.user ? `Conectado · ${esc(cloud.user.email || '')}` : getFbConfig() ? 'Configurado · faça login' : 'Conecte seu Firebase para sincronizar')}
   </div>
   <div class="card" style="margin-top:12px">
     ${r('', '📩', smsSupported() ? 'SMS e Notificações' : 'Captura de Notificações', notifOn() ? 'Captura ativa' : NATIVE ? 'Toque para ativar' : 'Disponível no app Android', 'settings')}
@@ -1140,16 +1139,59 @@ function viewMerchants() {
     : `<div class="empty"><div class="big">🏪</div><h3>Nenhum estabelecimento ainda</h3><p>Assim que chegarem SMS de compra do Nubank ou Itaú, as lojas aparecem aqui.</p><button class="btn btn-soft" data-action="sms-test">Testar com uma mensagem</button></div>`}`;
 }
 
+// Assistente para conectar o próprio Firebase. O passo atual fica salvo, para continuar de onde parou
+// depois de ir ao console no navegador.
+let fbRulesTxt = '';
+function fbWizStep() {
+  const n = parseInt(localStorage.getItem('md-fb-wiz') || '0', 10);
+  return n >= 0 && n < FB_WIZ_STEPS ? n : 0;
+}
+function loadFbRules() {
+  if (fbRulesTxt) return Promise.resolve(fbRulesTxt);
+  return fetch('firestore.rules').then((r) => (r.ok ? r.text() : '')).then((t) => {
+    if (t.includes('service cloud.firestore')) fbRulesTxt = t;
+    return fbRulesTxt;
+  }).catch(() => '');
+}
+function viewFbWizard() {
+  const s = fbWizStep();
+  if (s === 0) return `<div class="raw"><b>Sua nuvem, no seu projeto</b>O app não vem ligado a nenhum servidor. Para sincronizar entre aparelhos e ter backup, você cria um projeto gratuito no Firebase, do Google, e conecta aqui. Os dados ficam na sua conta e só você tem acesso.</div>
+    <ol class="steps"><li>São <b>4 passos</b>, uns 5 minutos.</li><li>Num computador é mais confortável: faça os passos no console e, no fim, mande o bloco de configuração para o celular (e-mail ou mensagem para você mesmo).</li><li>Sem nuvem, o app continua funcionando normalmente neste aparelho.</li></ol>
+    <div class="stack" style="margin-top:16px"><button class="btn btn-primary" data-action="fb-wiz" data-d="1">Começar</button>
+    <button class="btn btn-soft" data-action="fb-wiz" data-to="4">Já tenho um projeto pronto</button></div>`;
+  const prog = `<div class="wiz-prog" aria-hidden="true">${[1, 2, 3, 4].map((i) => `<i class="${i <= s ? 'on' : ''}"></i>`).join('')}</div><p class="wiz-h">Passo ${s} de 4</p>`;
+  const consoleBtn = '<button class="btn btn-soft" data-action="fb-console">Abrir o console do Firebase ↗</button>';
+  const nav = `<div class="wiz-nav"><button class="btn btn-soft" data-action="fb-wiz" data-d="-1">Voltar</button><button class="btn btn-primary" data-action="fb-wiz" data-d="1">Próximo</button></div>`;
+  if (s === 1) return `${prog}<h2 class="wiz-t">Crie o projeto</h2>
+    <ol class="steps"><li>Abra o console e entre com sua conta Google.</li><li>Toque em <b>Criar um projeto</b> e dê um nome, por exemplo <i>minhas-despesas</i>.</li><li>O Google Analytics é opcional; pode desativar.</li><li>Toque em <b>Criar projeto</b>. O plano gratuito (Spark) é suficiente.</li></ol>
+    <div class="stack" style="margin-top:16px">${consoleBtn}</div>${nav}`;
+  if (s === 2) return `${prog}<h2 class="wiz-t">Ative o login por e-mail</h2>
+    <ol class="steps"><li>No menu do projeto, abra <b>Criação › Authentication</b> e toque em <b>Vamos começar</b>.</li><li>Na aba <b>Método de login</b>, escolha <b>E-mail/senha</b>.</li><li>Ative só a primeira chave (<b>E-mail/senha</b>) e toque em <b>Salvar</b>.</li></ol>
+    <div class="stack" style="margin-top:16px">${consoleBtn}</div>${nav}`;
+  if (s === 3) {
+    loadFbRules();
+    return `${prog}<h2 class="wiz-t">Crie o banco e publique as regras</h2>
+    <ol class="steps"><li>Abra <b>Criação › Firestore Database</b> e toque em <b>Criar banco de dados</b>.</li><li>Escolha o local (por exemplo <b>southamerica-east1, São Paulo</b>; não dá para mudar depois) e o <b>modo de produção</b>.</li><li>Na aba <b>Regras</b>, apague o texto que estiver lá, cole as regras do app e toque em <b>Publicar</b>.</li></ol>
+    <div class="stack" style="margin-top:16px"><button class="btn btn-primary" data-action="fb-copy-rules">Copiar as regras</button>${consoleBtn}</div>
+    <div id="fbRulesBox" hidden><label class="field" style="margin-top:14px"><span>Regras do Firestore</span><textarea id="fbRules" rows="8" readonly></textarea></label></div>
+    <p class="err" id="fbErr"></p>
+    <p class="note">As regras deixam cada conta ler e gravar só os próprios dados, e conferem o formato de cada registro.</p>${nav}`;
+  }
+  return `${prog}<h2 class="wiz-t">Conecte o app</h2>
+    <ol class="steps"><li>No console, toque na engrenagem ⚙️ › <b>Configurações do projeto</b>.</li><li>Em <b>Seus apps</b>, toque no ícone <b>Web</b> (&lt;/&gt;), dê um apelido e toque em <b>Registrar app</b>. Não precisa do Hosting.</li><li>Copie o bloco <b>firebaseConfig</b> inteiro e cole abaixo.</li></ol>
+    <label class="field" style="margin-top:14px"><span>firebaseConfig</span><textarea id="fbCfg" rows="8" placeholder='{ apiKey: "...", authDomain: "...", projectId: "...", appId: "..." }'></textarea></label>
+    <p class="err" id="fbErr"></p>
+    <div class="stack"><button class="btn btn-primary" data-action="fb-save-cfg">Conectar ao meu Firebase</button>${consoleBtn}
+    <button class="btn btn-soft" data-action="fb-wiz" data-d="-1">Voltar</button></div>
+    <p class="note">O firebaseConfig identifica o seu projeto; não é senha. A proteção vem do login e das regras.</p>`;
+}
 function viewNuvem() {
   const cfg = getFbConfig();
   const err = cloud.msg ? `<p class="err" style="text-align:left">${esc(cloud.msg)}</p>` : '<p class="err" id="fbErr" style="text-align:left"></p>';
-  if (!cfg) return `<div class="raw"><b>Conecte ao seu Firebase</b>Seus lançamentos ficam salvos no Firestore do seu projeto, com login por e-mail. Você pode usar o app em outro celular e não perde nada ao trocar de aparelho.</div>
-    <ol class="steps"><li>No <b>console.firebase.google.com</b>, abra seu projeto › ⚙️ Configurações › <b>Seus apps</b> › Adicionar app <b>Web</b>.</li><li>Copie o bloco <b>firebaseConfig</b> e cole abaixo.</li><li>Em <b>Authentication</b>, ative <b>E-mail/senha</b>. Em <b>Firestore</b>, crie o banco e aplique as regras do LEIA-ME.</li></ol>
-    <label class="field" style="margin-top:14px"><span>firebaseConfig</span><textarea id="fbCfg" rows="8" placeholder='{ apiKey: "...", authDomain: "...", projectId: "...", appId: "..." }'></textarea></label>
-    <p class="err" id="fbErr"></p><button class="btn btn-primary" data-action="fb-save-cfg">Salvar configuração</button>`;
+  if (!cfg) return viewFbWizard();
   if (cloud.status === 'loading' || (cloud.status === 'off' && !cloud.fb)) return `<div class="empty"><div class="big">☁️</div><p>Conectando ao Firebase…</p></div>`;
   if (cloud.status === 'offline') return `<div class="empty"><div class="big">📡</div><h3>Sem conexão</h3><p>${esc(cloud.msg)}</p><div class="stack"><button class="btn btn-soft" data-action="fb-retry">Tentar novamente</button><button class="btn btn-danger" data-action="fb-clear">Trocar configuração</button></div></div>`;
-  if (!cloud.user) return `<div class="raw"><b>Projeto ${esc(cfg.projectId)}</b>Entre com e-mail e senha. Na primeira vez, toque em “Criar conta”. Os lançamentos que já estão no celular são enviados para a nuvem.</div>
+  if (!cloud.user) return `<div class="raw"><b>Seu projeto: ${esc(cfg.projectId)}</b>Entre com e-mail e senha. Na primeira vez, toque em “Criar conta”: a conta é criada no seu próprio Firebase. Os lançamentos que já estão no celular são enviados para a nuvem.</div>
     <label class="field"><span>E-mail</span><input type="email" id="fbEmail" autocomplete="email" inputmode="email" /></label>
     <label class="field"><span>Senha</span><input type="password" id="fbPass" autocomplete="current-password" /></label>
     ${err}<div class="stack"><button class="btn btn-primary" data-action="fb-login">Entrar</button><button class="btn btn-soft" data-action="fb-signup">Criar conta</button>
@@ -1448,6 +1490,21 @@ function openSmsTest() {
 
 /* ================= toast ================= */
 let toastTimer;
+// Abre um link https fora do app (no Android, pela ponte, que também só aceita https).
+function openExternal(url) {
+  if (!/^https:\/\//.test(url)) return;
+  if (NATIVE && window.Android && Android.openUrl) Android.openUrl(url);
+  else window.open(url, '_blank', 'noopener');
+}
+async function copyText(txt) {
+  try { await navigator.clipboard.writeText(txt); return true; } catch (e) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = txt; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy'); ta.remove(); return ok;
+  } catch (e) { return false; }
+}
 function toast(msg, undo) {
   $('#toastMsg').textContent = msg; $('#toastBtn').hidden = !undo; $('#toast').classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').classList.remove('show'), undo ? 4500 : 2600);
@@ -1671,10 +1728,20 @@ const actions = {
   'notif-disclosure': () => openNotifDisclosure(),
   'notif-enable': () => { closeSheet(); if (NATIVE && Android.requestNotificationAccess) Android.requestNotificationAccess(); else toast('Disponível apenas no app Android'); },
   'post-notif-enable': () => { if (NATIVE && Android.requestPostNotifications) Android.requestPostNotifications(); },
-  'open-privacy': () => {
-    const url = 'https://minhas-despesas-582a6.web.app/privacidade.html';
-    if (NATIVE && Android.openUrl) Android.openUrl(url);
-    else window.open(url, '_blank');
+  'open-privacy': () => openExternal('https://minhas-despesas-582a6.web.app/privacidade.html'),
+  'fb-wiz': (t) => {
+    const to = t.dataset.to != null ? parseInt(t.dataset.to, 10) : fbWizStep() + (parseInt(t.dataset.d, 10) || 0);
+    localStorage.setItem('md-fb-wiz', String(Math.max(0, Math.min(FB_WIZ_STEPS - 1, to || 0))));
+    render(); window.scrollTo({ top: 0 });
+  },
+  'fb-console': () => openExternal(FB_CONSOLE),
+  'fb-copy-rules': async () => {
+    const txt = await loadFbRules();
+    if (!txt) return fbErr('Não consegui ler as regras do app. Copie o arquivo firestore.rules do repositório do projeto.');
+    if (await copyText(txt)) { fbErr(''); toast('Regras copiadas. Cole na aba Regras e toque em Publicar.'); return; }
+    const box = $('#fbRulesBox'), ta = $('#fbRules');
+    if (box && ta) { box.hidden = false; ta.value = txt; ta.focus(); ta.select(); }
+    fbErr('Não consegui copiar sozinho. Selecione o texto acima e copie.');
   },
   'push-apps': () => openPushAppsSheet(),
   'toggle-push-app': (t) => {
@@ -1717,10 +1784,10 @@ const actions = {
     if (!c) return fbErr('Não consegui ler a configuração. Cole o bloco firebaseConfig completo do seu projeto (apiKey, authDomain, projectId e appId).');
     const cur = getFbConfig();
     if (!cur || cur.projectId !== c.projectId) {
-      const diff = FIREBASE_CONFIG && FIREBASE_CONFIG.projectId !== c.projectId ? '\n\nAtenção: ele é diferente do projeto que vem configurado no app.' : '';
-      if (!confirm(`Seus lançamentos, categorias e o texto dos SMS e notificações capturados serão enviados para o projeto Firebase "${c.projectId}". Quem administra esse projeto consegue ler todos esses dados.\n\nSó continue se o projeto for seu. Nunca cole uma configuração enviada por outra pessoa.${diff}`)) return;
+      if (!confirm(`Seus lançamentos, categorias e o texto dos SMS e notificações capturados serão enviados para o projeto Firebase "${c.projectId}". Quem administra esse projeto consegue ler todos esses dados.\n\nSó continue se o projeto for seu. Nunca cole uma configuração enviada por outra pessoa.`)) return;
     }
-    localStorage.setItem('md-fbcfg', JSON.stringify(c)); cloud.msg = ''; initFirebase(); render();
+    localStorage.setItem('md-fbcfg', JSON.stringify(c)); localStorage.removeItem('md-fb-wiz');
+    cloud.msg = ''; initFirebase(); render();
   },
   'fb-clear': () => {
     if (!confirm('Remover a configuração do Firebase deste aparelho? Seus dados locais são mantidos.')) return;
