@@ -12,11 +12,20 @@ permissions:
 jobs:
   semgrep:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     container:
-      image: semgrep/semgrep:1.183.0
+      # Imagem fixada por digest; o comentario diz a versao.
+      image: semgrep/semgrep@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0 # 1.183.0
     steps:
-      - uses: actions/checkout@v5
-      - run: semgrep scan --config auto --sarif --output semgrep.sarif
-      - uses: github/codeql-action/upload-sarif@v3
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      # Regras fixas em vez de --config auto, que exige enviar metricas do repositorio a Semgrep.
+      - run: >
+          semgrep scan --metrics=off
+          --config p/default --config p/javascript --config p/kotlin
+          --sarif --output semgrep.sarif
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: semgrep.sarif
+          category: semgrep
