@@ -50,6 +50,7 @@ class MainActivity : Activity() {
         // Esconde o conteudo no recents e bloqueia screenshots/gravacao de tela
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         Notifier.createChannel(this)
+        ReminderScheduler.update(this)
         assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()

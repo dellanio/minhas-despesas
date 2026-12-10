@@ -10,7 +10,7 @@ object BudgetAlerts {
         val cat = next.cats.firstOrNull { it.id == catId } ?: return
         val level = BudgetMath.crossedLevel(before.spent, cat.spent, cat.budget)
         if (level == 0) return
-        if (!AlertPrefs.markSent(ctx, "${next.ym}|$catId|$level", "${next.ym}|")) return
+        if (!AlertPrefs.markSent(ctx, "B|${next.ym}|$catId|$level") { it.startsWith("B|${next.ym}|") || !it.startsWith("B|") }) return
         val pct = Math.round(cat.spent / cat.budget * 100.0)
         val title = if (level >= 100) "${cat.name}: orçamento estourado" else "${cat.name}: $pct% do orçamento"
         val text = "${BudgetMath.brl(cat.spent)} de ${BudgetMath.brl(cat.budget)} em ${next.ym.takeLast(2)}/${next.ym.take(4)}"

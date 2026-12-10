@@ -17,11 +17,14 @@ object AlertPrefs {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("on_$name", on).apply()
     }
 
-    /** Marca um aviso como enviado. Retorna false se ele ja tinha sido enviado antes. */
+    /**
+     * Marca um aviso como enviado. Retorna false se ele ja tinha sido enviado antes.
+     * [keep] decide quais marcas antigas continuam guardadas (as demais sao descartadas, para a lista nao crescer sem fim).
+     */
     @Synchronized
-    fun markSent(ctx: Context, key: String, keepPrefix: String): Boolean {
+    fun markSent(ctx: Context, key: String, keep: (String) -> Boolean): Boolean {
         val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val cur = (sp.getStringSet(SENT, emptySet()) ?: emptySet()).filter { it.startsWith(keepPrefix) }.toMutableSet()
+        val cur = (sp.getStringSet(SENT, emptySet()) ?: emptySet()).filter(keep).toMutableSet()
         if (key in cur) return false
         cur.add(key)
         sp.edit().putStringSet(SENT, cur).apply()
