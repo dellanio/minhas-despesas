@@ -7,7 +7,6 @@ const FIREBASE_CONFIG = (() => {
   const c = window.FIREBASE_CONFIG;
   return c && c.apiKey && c.projectId && c.appId && !String(c.apiKey).startsWith('COLE_') ? c : null;
 })();
-const FB_VER = '10.12.2';
 
 /* ================= utilidades ================= */
 const $ = (s) => document.querySelector(s);
@@ -679,8 +678,8 @@ async function initFirebase() {
   if (!cfg || cloud.fb) return;
   cloud.status = 'loading'; refreshCloudUI();
   try {
-    const base = `https://www.gstatic.com/firebasejs/${FB_VER}`;
-    const [A, Au, F] = await Promise.all([import(`${base}/firebase-app.js`), import(`${base}/firebase-auth.js`), import(`${base}/firebase-firestore.js`)]);
+    // SDK do Firebase empacotado no app (pacote oficial do npm, gerado por "npm run build:web").
+    const { A, Au, F } = await import('./firebase-sdk.js');
     const app = A.initializeApp(cfg);
     // Só login por e-mail: sem o resolvedor de popup/redirect, o Auth não abre iframe nem carrega scripts do Google,
     // e a CSP pode bloquear qualquer iframe (a ponte Android ficaria exposta a ele).
@@ -690,7 +689,7 @@ async function initFirebase() {
     cloud.status = 'ready';
     Au.onAuthStateChanged(auth, onUser);
   } catch (e) {
-    cloud.status = 'offline'; cloud.msg = 'Não foi possível carregar o Firebase (sem internet?). O app segue funcionando no aparelho.';
+    cloud.status = 'offline'; cloud.msg = 'Não foi possível iniciar o Firebase. Confira a configuração em Mais › Nuvem. O app segue funcionando no aparelho.';
     refreshCloudUI();
   }
 }

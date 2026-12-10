@@ -100,6 +100,18 @@ android {
     }
 }
 
+// O SDK do Firebase e gerado a partir do pacote oficial do npm e nao fica no Git.
+// Gere antes de compilar, na raiz do projeto: npm ci && npm run build:web
+val checkFirebaseSdk by tasks.registering {
+    val sdk = file("src/main/assets/firebase-sdk.js")
+    doLast {
+        if (!sdk.exists()) {
+            throw GradleException("Falta app/src/main/assets/firebase-sdk.js. Rode na raiz do projeto: npm ci && npm run build:web")
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(checkFirebaseSdk) }
+
 dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
 }

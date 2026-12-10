@@ -68,7 +68,8 @@ Um app Android que registra os gastos com o mínimo de digitação. Ele lê os a
 ## 🏗️ Arquitetura
 
 - **Casca nativa (Kotlin):** `MainActivity` hospeda uma WebView; receivers e serviços tratam SMS (`SmsReceiver`), notificações (`PushNotificationListener`) e sincronização em segundo plano (`FirestoreBgSync`).
-- **Interface e lógica (`app/src/main/assets/index.html`):** uma página HTML/JS com todas as telas e o armazenamento local.
+- **Interface e lógica (`app/src/main/assets/index.html` + `app.js`):** uma página com todas as telas e o armazenamento local, sob uma Content-Security-Policy rígida (sem scripts inline ou remotos).
+- **SDK do Firebase:** o pacote oficial `firebase` do npm, com versão fixa em `package.json`/`package-lock.json` e empacotado no APK na compilação (`web/firebase-sdk.js` → `app/src/main/assets/firebase-sdk.js`). Nada é baixado quando o app roda.
 - **Nuvem (opcional):** Firestore em `/users/{uid}/...`; o `firestore.rules` limita cada conta ao próprio caminho.
 - **Dois flavors:**
   - `direct`: APK instalado direto, application id `com.minhasdespesas.app`, SMS ativo.
@@ -82,17 +83,21 @@ Um app Android que registra os gastos com o mínimo de digitação. Ele lê os a
 2. Ative **Authentication → E-mail/senha** e crie um banco **Firestore**.
 3. Publique as regras de `firestore.rules`.
 4. Adicione um **app Web** e copie o `firebaseConfig`.
-5. Cole no app (**Mais → Nuvem (Firebase)**) ou preencha `FIREBASE_CONFIG` em `app/src/main/assets/index.html`. Todos os campos de `FIREBASE_CONFIG` neste repositório são marcadores; o Firebase só é inicializado depois que você informar sua própria configuração.
+5. Cole no app (**Mais → Nuvem (Firebase)**) ou copie `app/src/main/assets/firebase-config.example.js` para `firebase-config.js` (ignorado pelo Git) e preencha. O exemplo só tem marcadores; o Firebase só é inicializado depois que você informar sua própria configuração.
 
 O `firebaseConfig` web é um identificador público; a segurança vem das regras do Firestore e do login. Nunca versione uma chave de conta de serviço.
 
 ### 2. Build
 
-Exige JDK 17+ (testado com JDK 21), Android SDK 36 e Gradle 8.11.1.
+Exige Node.js 20+, JDK 17+ (testado com JDK 21), Android SDK 36 e Gradle 8.11.1.
 
 ```bash
+npm ci --ignore-scripts   # instala o SDK do Firebase e o esbuild nas versões fixas
+npm run build:web         # empacota o SDK em app/src/main/assets/firebase-sdk.js
 gradle :app:assembleDirectDebug
 ```
+
+O build do Gradle para com uma mensagem se faltar o pacote do SDK. O Dependabot abre pull requests quando saem atualizações do Firebase, das GitHub Actions ou das dependências do Gradle.
 
 A assinatura vem de `local.properties` ou de variáveis de ambiente, nunca do repositório:
 

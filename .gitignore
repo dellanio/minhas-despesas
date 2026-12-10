@@ -26,6 +26,11 @@ CLAUDE.local.md
 .claude-security/
 CLAUDE-SECURITY-*/
 
+# SDK do Firebase gerado por npm run build:web
+node_modules/
+app/src/main/assets/firebase-sdk.js
+app/src/main/assets/firebase-sdk.js.LEGAL.txt
+
 # Caches locais
 .firebase/
 __pycache__/

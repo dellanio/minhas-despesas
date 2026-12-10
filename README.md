@@ -68,7 +68,8 @@ An Android app that records spending with as little typing as possible. It reads
 ## 🏗️ Architecture
 
 - **Native shell (Kotlin):** `MainActivity` hosts a WebView, and receivers/services handle SMS (`SmsReceiver`), notifications (`PushNotificationListener`) and background sync (`FirestoreBgSync`).
-- **UI and logic (`app/src/main/assets/index.html`):** a single HTML/JS page with all screens and local storage.
+- **UI and logic (`app/src/main/assets/index.html` + `app.js`):** a single page with all screens and local storage, under a strict Content-Security-Policy (no inline or remote scripts).
+- **Firebase SDK:** the official `firebase` npm package, pinned in `package.json`/`package-lock.json` and bundled into the APK at build time (`web/firebase-sdk.js` → `app/src/main/assets/firebase-sdk.js`). Nothing is downloaded at runtime.
 - **Cloud (optional):** Firestore under `/users/{uid}/...`; `firestore.rules` restricts each account to its own path.
 - **Two flavors:**
   - `direct`: sideloaded APK, application id `com.minhasdespesas.app`, SMS enabled.
@@ -82,17 +83,21 @@ An Android app that records spending with as little typing as possible. It reads
 2. Enable **Authentication → Email/Password** and create a **Firestore** database.
 3. Publish the rules from `firestore.rules`.
 4. Add a **Web app** and copy its `firebaseConfig`.
-5. Either paste it in the app (**More → Cloud (Firebase)**) or fill `FIREBASE_CONFIG` in `app/src/main/assets/index.html`. All values in `FIREBASE_CONFIG` in this repository are placeholders; Firebase is only initialized after you provide your own configuration.
+5. Either paste it in the app (**More → Cloud (Firebase)**) or copy `app/src/main/assets/firebase-config.example.js` to `firebase-config.js` (ignored by Git) and fill it in. The example only has placeholders; Firebase is only initialized after you provide your own configuration.
 
 The web `firebaseConfig` is a public identifier; security comes from the Firestore rules and login. Never commit a service account key.
 
 ### 2. Build
 
-Requires JDK 17+ (tested with JDK 21), Android SDK 36 and Gradle 8.11.1.
+Requires Node.js 20+, JDK 17+ (tested with JDK 21), Android SDK 36 and Gradle 8.11.1.
 
 ```bash
+npm ci --ignore-scripts   # installs the pinned Firebase SDK and esbuild
+npm run build:web         # bundles the SDK into app/src/main/assets/firebase-sdk.js
 gradle :app:assembleDirectDebug
 ```
+
+The Gradle build stops with a message if the SDK bundle is missing. Dependabot opens pull requests when Firebase, the GitHub Actions or the Gradle dependencies get updates.
 
 Signing is read from `local.properties` or environment variables, never from the repository:
 
