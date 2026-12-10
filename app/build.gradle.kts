@@ -26,6 +26,12 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        // Nenhuma configuracao de Firebase entra no APK: cada pessoa conecta o proprio projeto pelo
+        // assistente do app. Um firebase-config.js antigo na pasta de assets e ignorado.
+        ignoreAssetsPattern = "!firebase-config.js:!firebase-config.example.js:!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~"
+    }
+
     signingConfigs {
         // Chave pessoal para instalacao direta fora da loja (flavor direct).
         // Lida de local.properties (pessoal.*) ou das variaveis de ambiente PESSOAL_* (CI), fora do Git.
@@ -126,6 +132,31 @@ val checkFirebaseSdk by tasks.registering {
     }
 }
 tasks.named("preBuild") { dependsOn(checkFirebaseSdk) }
+
+// As regras do Firestore (firestore.rules, na raiz) vao para os assets, para o assistente do app
+// copiar e a pessoa publicar no proprio projeto. Assim ha uma unica fonte das regras.
+abstract class CopyFirestoreRules : DefaultTask() {
+    @get:InputFile
+    abstract val rules: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val out = outputDir.get().asFile
+        out.mkdirs()
+        rules.get().asFile.copyTo(File(out, "firestore.rules"), overwrite = true)
+    }
+}
+val copyFirestoreRules = tasks.register<CopyFirestoreRules>("copyFirestoreRules") {
+    rules.set(rootProject.layout.projectDirectory.file("firestore.rules"))
+}
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(copyFirestoreRules, CopyFirestoreRules::outputDir)
+    }
+}
 
 dependencies {
     implementation("androidx.webkit:webkit:1.12.1")

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Confere um APK antes de publicar: nao pode ser debuggable, nem assinado com chave de debug,
+# nem levar configuracao de Firebase embutida,
 # e (se informado) tem de estar assinado com o certificado esperado.
 # Uso: ci/verificar-apk.sh <arquivo.apk> [sha256-do-certificado-esperado]
 # Precisa de ANDROID_HOME (ou ANDROID_SDK_ROOT) com build-tools instalado.
@@ -14,6 +15,9 @@ AAPT2="${BT}aapt2"; APKSIGNER="${BT}apksigner"
 
 if "$AAPT2" dump badging "$APK" | grep -q "application-debuggable"; then
   echo "ERRO: $APK esta com android:debuggable=true" >&2; exit 1
+fi
+if unzip -Z1 "$APK" | grep -qE '^assets/firebase-config(\.example)?\.js$'; then
+  echo "ERRO: $APK contem uma configuracao de Firebase embutida (assets/firebase-config.js)" >&2; exit 1
 fi
 CERTS="$("$APKSIGNER" verify --print-certs "$APK")" || { echo "ERRO: assinatura invalida em $APK" >&2; exit 1; }
 if printf '%s' "$CERTS" | grep -qi "CN=Android Debug"; then
