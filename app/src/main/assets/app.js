@@ -1292,7 +1292,10 @@ function openSettings() {
   const on = smsOn();
   const non = notifOn();
   const pnon = postNotifOn();
+  const lockAvail = NATIVE && Android.isLockAvailable && Android.isLockAvailable();
+  const lockOn = lockAvail && Android.isLockEnabled();
   openSheet(`<h3>Captura e dados</h3>
+    ${lockAvail ? `<div class="sec-label">Segurança</div><div class="card" style="background:var(--surface2)"><button class="set-row" data-action="toggle-lock"><span class="si">🔒</span><div>Bloquear o app<small>${lockOn ? 'Ativado: pede PIN, padrão ou biometria ao abrir' : 'Pedir PIN, padrão ou biometria do aparelho ao abrir'}</small></div></button></div>` : ''}
     <div class="sec-label">Leitura de compras</div>
     <div class="card" style="background:var(--surface2)">
       ${!NATIVE ? `<div class="set-row"><span class="si">ℹ️</span><div>Leitura automática indisponível<small>Funciona só no app Android instalado</small></div></div>`
@@ -1637,6 +1640,7 @@ const actions = {
   wipe: () => { if (!confirm('Apagar TODOS os dados (também na nuvem, se conectado)? Não pode ser desfeito.')) return; state = emptyState(); save(); closeSheet(); ui.filter = 'all'; go('home'); toast('Dados apagados'); },
   install: async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; closeSheet(); },
   'sms-enable': () => { if (NATIVE && smsSupported()) Android.requestSmsPermission(); else toast('Disponível apenas na versão direta Android'); },
+  'toggle-lock': () => { if (!NATIVE || !Android.setLockEnabled) return; Android.setLockEnabled(!Android.isLockEnabled()); toast(Android.isLockEnabled() ? 'Bloqueio ativado' : 'Bloqueio desativado'); openSettings(); },
   'notif-disclosure': () => openNotifDisclosure(),
   'notif-enable': () => { closeSheet(); if (NATIVE && Android.requestNotificationAccess) Android.requestNotificationAccess(); else toast('Disponível apenas no app Android'); },
   'post-notif-enable': () => { if (NATIVE && Android.requestPostNotifications) Android.requestPostNotifications(); },
