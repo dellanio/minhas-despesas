@@ -55,7 +55,10 @@ class MainActivity : Activity() {
         web.settings.domStorageEnabled = true
         web.settings.allowFileAccess = false
         web.settings.allowContentAccess = true
-        web.addJavascriptInterface(Bridge(), "Android")
+        // A ponte so fica ao alcance do conteudo do proprio app: a WebView carrega apenas os assets em
+        // appassets.androidplatform.net (links externos abrem fora, em shouldOverrideUrlLoading) e a CSP
+        // do index.html proibe iframes, scripts inline e scripts de outras origens.
+        web.addJavascriptInterface(Bridge(), "Android") // safe-anything:ignore mobile.webview-js-bridge
 
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =

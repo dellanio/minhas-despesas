@@ -3,6 +3,7 @@
    projeto para o app ja vir configurado. Sem esse arquivo, o app funciona offline e a nuvem pode ser
    configurada pelo app em Mais > Nuvem. */
 window.FIREBASE_CONFIG = {
+  // safe-anything:ignore secret.hardcoded-password -- placeholder, nao e uma chave
   apiKey: "COLE_SUA_API_KEY",
   authDomain: "SEU_PROJETO.firebaseapp.com",
   projectId: "SEU_PROJETO",

@@ -377,8 +377,20 @@ function cleanMerchantSMS(raw) {
   const s = String(raw || '').replace(/ (?:para o |no seu |no |do )?cart[aã]o.*$/i, '').replace(/ final {4}.*$/i, '').replace(/[.;,:].*$/, '');
   return cleanName(s);
 }
+// Limites contra padrões que travam o app (ReDoS): padrão curto, sem repetição dentro de repetição,
+// e só os primeiros caracteres da mensagem são analisados.
+const MAX_PATTERN = 300, MAX_TEXT = 2000;
+function unsafePatternReason(pattern, kind) {
+  const s = String(pattern || '');
+  if (s.length > MAX_PATTERN) return `O padrão pode ter no máximo ${MAX_PATTERN} caracteres.`;
+  if (kind === 'regex' && /\((?:[^()\\]|\\.)*(?:[+*]|\{\d+,\d*\})(?:[^()\\]|\\.)*\)\s*(?:[+*]|\{\d+,\d*\})/.test(s)) return 'O padrão tem repetição dentro de repetição, como (a+)+, que pode travar o app.';
+  if (kind === 'regex' && /\\[1-9]|\\k</.test(s)) return 'Referências a grupos anteriores (\\1, \\k<nome>) não são aceitas.';
+  return '';
+}
 function applyLayout(layout, text, from = '', ts = Date.now()) {
   if (!layout || layout.active === false) return null;
+  if (unsafePatternReason(layout.pattern, layout.kind === 'regex' ? 'regex' : 'template')) return null;
+  text = String(text || '').slice(0, MAX_TEXT);
   if (layout.sender && !foldSMS(from).includes(foldSMS(layout.sender))) return null;
   if (layout.required && !foldSMS(text).includes(foldSMS(layout.required))) return null;
   let re;
@@ -399,7 +411,7 @@ function applyLayout(layout, text, from = '', ts = Date.now()) {
   return { value, desc: desc || (bank ? `Compra ${bank}` : 'Compra'), date: resolveDate(g.data, text, ts), bank, card, merchant: !!desc, kind: /\bpix\b/i.test(text) ? 'pix' : /\bsaque\b/i.test(text) ? 'saque' : 'compra', installments, layoutId: layout.id };
 }
 function parseMessage(m) {
-  const text = String(m.body || '').replace(/\s+/g, ' ').trim(), from = String(m.from || '');
+  const text = String(m.body || '').slice(0, MAX_TEXT * 2).replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT), from = String(m.from || '').slice(0, 100);
   if (!text || SMS_SKIP.test(text) || !SMS_BUY.test(text)) return { status: 'ignored' };
   const bank = guessBank(`${from} ${text}`);
   const layouts = (state.layouts || []).filter((x) => x.active !== false && (x.bank === 'Geral' || (bank && x.bank === bank) || (x.sender && foldSMS(from).includes(foldSMS(x.sender))))).slice().sort((a, b) => (a.bank === bank ? -1 : 0) - (b.bank === bank ? -1 : 0));
@@ -670,7 +682,9 @@ async function initFirebase() {
     const base = `https://www.gstatic.com/firebasejs/${FB_VER}`;
     const [A, Au, F] = await Promise.all([import(`${base}/firebase-app.js`), import(`${base}/firebase-auth.js`), import(`${base}/firebase-firestore.js`)]);
     const app = A.initializeApp(cfg);
-    const auth = Au.getAuth(app);
+    // Só login por e-mail: sem o resolvedor de popup/redirect, o Auth não abre iframe nem carrega scripts do Google,
+    // e a CSP pode bloquear qualquer iframe (a ponte Android ficaria exposta a ele).
+    const auth = Au.initializeAuth(app, { persistence: [Au.indexedDBLocalPersistence, Au.browserLocalPersistence, Au.browserSessionPersistence] });
     const db = F.getFirestore(app);
     cloud.fb = { A, Au, F, app, auth, db };
     cloud.status = 'ready';
@@ -1340,6 +1354,8 @@ function runLayoutTest() {
   if (!raw) { out.innerHTML = '<p class="note">Cole um SMS de exemplo para testar o padrão.</p>'; return; }
   const l = layoutFromForm();
   if (!l.pattern) { out.innerHTML = '<p class="err">Informe o padrão antes de testar.</p>'; return; }
+  const unsafe = unsafePatternReason(l.pattern, l.kind === 'regex' ? 'regex' : 'template');
+  if (unsafe) { out.innerHTML = `<p class="err">${esc(unsafe)}</p>`; return; }
   const p = applyLayout(l, raw, $('#lSender')?.value || '', Date.now());
   if (!p) { out.innerHTML = '<p class="err">Este layout não encontrou os campos obrigatórios. Confira o padrão, o remetente e a frase obrigatória.</p>'; return; }
   if (p.ignored) { out.innerHTML = '<p class="note">Esta mensagem será ignorada por este layout.</p>'; return; }
@@ -1481,6 +1497,8 @@ const actions = {
     const l = layoutFromForm();
     if (!l.name.trim()) return toast('Dê um nome ao layout');
     if (!l.pattern.trim()) return toast('Informe o padrão do layout');
+    const unsafe = unsafePatternReason(l.pattern, l.kind === 'regex' ? 'regex' : 'template');
+    if (unsafe) return toast(unsafe);
     if (l.kind === 'regex') { try { new RegExp(l.pattern, 'iu'); } catch (e) { return toast('A expressão regular tem um erro'); } }
     const draftId = sheetCtx.draft.id, reparseId = sheetCtx.reparseId, retryFailId = sheetCtx.retryFailId;
     if (draftId) { const i = state.layouts.findIndex((x) => x.id === draftId); if (i >= 0) state.layouts[i] = l; else state.layouts.push(l); } else state.layouts.push(l);
