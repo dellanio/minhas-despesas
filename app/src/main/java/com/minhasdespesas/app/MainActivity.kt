@@ -61,6 +61,7 @@ class MainActivity : Activity() {
         web.settings.domStorageEnabled = true
         web.settings.allowFileAccess = false
         web.settings.allowContentAccess = true
+        web.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
         // A ponte so fica ao alcance do conteudo do proprio app: a WebView carrega apenas os assets em
         // appassets.androidplatform.net (links externos abrem fora, em shouldOverrideUrlLoading) e a CSP
         // do index.html proibe iframes, scripts inline e scripts de outras origens.
@@ -73,6 +74,7 @@ class MainActivity : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url
                 if (url.host == "appassets.androidplatform.net") return false
+                if (url.scheme != "https" && url.scheme != "http") return true
                 try { startActivity(Intent(Intent.ACTION_VIEW, url)) } catch (_: Exception) { }
                 return true
             }
@@ -159,7 +161,7 @@ class MainActivity : Activity() {
             intent.removeExtra("notif_id")
         }
         val editId = intent.getStringExtra("edit_id")
-        if (!editId.isNullOrBlank()) {
+        if (!editId.isNullOrBlank() && Regex("^[A-Za-z0-9_-]{1,64}$").matches(editId)) {
             pendingEditId = editId
             intent.removeExtra("edit_id")
         }
