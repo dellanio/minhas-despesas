@@ -96,6 +96,9 @@ jobs:
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Testes da logica web (Node)
+        run: npm run test:js
+
       - name: Testes unitarios
         run: gradle :app:testDirectDebugUnitTest --no-daemon
 

@@ -3,6 +3,7 @@
   "private": true,
   "description": "Empacota o SDK do Firebase (pacote oficial do npm) para dentro do app, na compilacao.",
   "scripts": {
+    "test:js": "node --test tests/*.test.js",
     "build:web": "esbuild web/firebase-sdk.js --bundle --format=esm --target=es2020 --platform=browser --minify --legal-comments=external --outfile=app/src/main/assets/firebase-sdk.js"
   },
   "dependencies": {
