@@ -84,7 +84,11 @@ android {
             }
         }
         getByName("release") {
-            isMinifyEnabled = false
+            // R8: remove codigo morto e ofusca. As regras em proguard-rules.pro mantem os metodos
+            // @JavascriptInterface e o listener do canal seguro, chamados pela WebView por reflexao.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
@@ -95,8 +99,19 @@ android {
     kotlinOptions { jvmTarget = "17" }
 
     lint {
-        checkReleaseBuilds = false
-        abortOnError = false
+        // Lint roda no CI e reprova o build em qualquer erro. As verificacoes de seguranca abaixo sobem
+        // de aviso para erro; os avisos restantes sao de estilo e versao e aparecem so no relatorio.
+        checkReleaseBuilds = true
+        abortOnError = true
+        warningsAsErrors = false
+        error += setOf(
+            "JavascriptInterface", "SetJavaScriptEnabled", "AddJavascriptInterface", "ExportedReceiver",
+            "ExportedService", "ExportedContentProvider", "UnsafeProtectedBroadcastReceiver", "HardcodedDebugMode",
+            "AllowBackup", "SetWorldReadable", "SetWorldWritable", "WorldReadableFiles", "WorldWriteableFiles",
+            "TrustAllX509TrustManager", "BadHostnameVerifier", "SSLCertificateSocketFactoryGetInsecure",
+            "UnsafeDynamicallyLoadedCode", "UnspecifiedImmutableFlag", "PackagedPrivateKey", "SecureRandom",
+            "GetInstance", "UnsafeIntentLaunch", "UnprotectedSMSBroadcastReceiver", "UseCheckPermission"
+        )
     }
 }
 
@@ -114,4 +129,10 @@ tasks.named("preBuild") { dependsOn(checkFirebaseSdk) }
 
 dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
+}
+
+// Versoes exatas de todas as dependencias (inclusive transitivas) ficam em gradle.lockfile; o build
+// falha se alguma resolver diferente. Para atualizar: gradle :app:dependencies --write-locks
+dependencyLocking {
+    lockAllConfigurations()
 }

@@ -118,7 +118,7 @@ const ID_KEYS = new Set(['id', 'catId', 'subId', 'recId', 'nativeId', 'layoutId'
 const NUM_KEYS = new Set(['value', 'total', 'budget', 'day', 'parcels', 'count', 'hits', 'smsTs', 'ts']);
 const isObj = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
 const cleanId = (v) => { const t = String(v ?? ''); return /^[\w.:-]{0,100}$/.test(t) ? t : t.replace(/[^\w.:-]/g, '_').slice(0, 100); };
-const cleanColor = (v) => /^#[0-9a-f]{3,8}$/i.test(String(v)) ? v : '#5C6170';
+const cleanColor = (v) => /^#[0-9a-f]{3,8}$/i.test(String(v)) && typeof v === 'string' ? v : '#5C6170';
 const cleanIcon = (v) => Array.from(String(v ?? '').replace(/[<>&"'`]/g, '')).slice(0, 8).join('') || '❔';
 const cleanNum = (v) => { if (typeof v === 'number' && Number.isFinite(v)) return v; const n = Number(v); return Number.isFinite(n) ? n : 0; };
 function cleanItem(o) {
@@ -132,9 +132,9 @@ function cleanItem(o) {
       else if (NUM_KEYS.has(k)) v = cleanNum(v);
       else if (k === 'color') v = cleanColor(v);
       else if (k === 'icon') v = cleanIcon(v);
-      else if (k === 'date') v = /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? v : today();
-      else if (k === 'startYm') v = /^\d{4}-\d{2}$/.test(String(v)) ? v : thisMonth();
-      else if (k === 'endYm' || k === 'ym') v = v === '' || /^\d{4}-\d{2}$/.test(String(v)) ? v : '';
+      else if (k === 'date') v = typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : today();
+      else if (k === 'startYm') v = typeof v === 'string' && /^\d{4}-\d{2}$/.test(v) ? v : thisMonth();
+      else if (k === 'endYm' || k === 'ym') v = typeof v === 'string' && (v === '' || /^\d{4}-\d{2}$/.test(v)) ? v : '';
       else if (k === 'subs') v = Array.isArray(v) ? v.map(cleanItem).filter(Boolean) : [];
     }
     out[k] = v;
@@ -185,13 +185,34 @@ let state = load();
 const ui = { tab: 'home', ym: thisMonth(), filter: 'all', q: '', catType: 'despesa', fixType: 'despesa', openCat: null };
 let sheetCtx = null, lastDeleted = null, installEvt = null, renderTimer = null;
 
+/* Canal seguro com o Android (AndroidSecure): o Android só injeta esse objeto na origem do app, e
+   é por ele que passa tudo o que lê ou grava dados (SMS, capturas, token, apps instalados, arquivos).
+   Cada chamada vira uma Promise com a resposta do lado nativo. */
+var nativeRpc = null;
+function nativeCall(method, ...args) {
+  const ch = window.AndroidSecure;
+  if (!ch) return Promise.reject(new Error('canal nativo indisponível'));
+  if (!nativeRpc) {
+    nativeRpc = { seq: 0, waiting: new Map() };
+    ch.onmessage = (ev) => {
+      let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+      const w = nativeRpc.waiting.get(m.id); if (!w) return;
+      nativeRpc.waiting.delete(m.id); clearTimeout(w.timer);
+      if (m.ok) w.resolve(m.result); else w.reject(new Error(m.error || 'erro no app'));
+    };
+  }
+  return new Promise((resolve, reject) => {
+    const id = ++nativeRpc.seq;
+    const timer = setTimeout(() => { if (nativeRpc.waiting.delete(id)) reject(new Error('sem resposta do app')); }, 30000);
+    nativeRpc.waiting.set(id, { resolve, reject, timer });
+    ch.postMessage(JSON.stringify({ id, method, args }));
+  });
+}
+const nativeFire = (method, ...args) => { if (window.AndroidSecure) nativeCall(method, ...args).catch(() => {}); };
+
 function saveLocal() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
-  try {
-    if (typeof window.Android !== 'undefined' && Android.syncClassifierData) {
-      Android.syncClassifierData(JSON.stringify(state.merchants || {}), JSON.stringify(state.cats || []));
-    }
-  } catch (e) {}
+  nativeFire('syncClassifierData', JSON.stringify(state.merchants || {}), JSON.stringify(state.cats || []));
 }
 function save() { saveLocal(); scheduleSync(); }
 
@@ -554,15 +575,22 @@ function reparseExpense(id) {
   if (p.layoutId && p.layoutId !== 'generic') { const l = state.layouts.find((x) => x.id === p.layoutId); if (l) l.hits = (l.hits || 0) + 1; }
   save(); return true;
 }
-function pullPending() {
-  if (!NATIVE) return;
+// Um aviso nativo que chega durante uma busca não se perde: marca outra rodada logo em seguida.
+let pulling = false, pullAgain = false;
+async function pullPending() {
+  if (!NATIVE || !window.AndroidSecure) return;
+  if (pulling) { pullAgain = true; return; }
+  pulling = true;
+  try { do { pullAgain = false; await pullPendingNow(); } while (pullAgain); } finally { pulling = false; }
+}
+async function pullPendingNow() {
   let list = [];
-  try { list = JSON.parse(Android.takePending() || '[]'); } catch (e) {}
+  try { list = JSON.parse((await nativeCall('takePending')) || '[]'); } catch (e) {}
   let before = state.smsFailed.length, res = list.length ? addFromSms(list) : { added: 0, pushCount: 0, smsCount: 0 }, n = res.added, failAdded = state.smsFailed.length - before;
 
   // Processa itens excluidos pelo botao 'Excluir' da notificacao do Android
   let dismissed = [];
-  try { dismissed = JSON.parse((Android.takeDismissed && Android.takeDismissed()) || '[]'); } catch (e) {}
+  try { dismissed = JSON.parse((await nativeCall('takeDismissed')) || '[]'); } catch (e) {}
   let removedCount = 0;
   for (const d of dismissed) {
     const did = String(d.id || ''), dh = d.body ? smsHash(d.body) : '', dts = Number(d.ts) || Date.now();
@@ -578,7 +606,7 @@ function pullPending() {
 
   // Verifica se o usuario tocou em 'Editar' na notificacao
   let editId = '';
-  try { editId = (Android.takeEditTarget && Android.takeEditTarget()) || ''; } catch (e) {}
+  try { editId = String((await nativeCall('takeEditTarget')) || ''); } catch (e) {}
 
   if (n || failAdded || removedCount) {
     render();
@@ -700,16 +728,14 @@ function onUser(u) {
     try {
       const cfg = getFbConfig();
       const rt = u.refreshToken || (u.stsTokenManager && u.stsTokenManager.refreshToken) || '';
-      if (NATIVE && Android.syncFirebaseAuth && cfg && rt) {
-        Android.syncFirebaseAuth(cfg.apiKey, cfg.projectId, u.uid, rt);
-      }
+      if (NATIVE && cfg && rt) nativeFire('syncFirebaseAuth', cfg.apiKey, cfg.projectId, u.uid, rt);
     } catch (e) {}
     try { cloud.synced = JSON.parse(localStorage.getItem('md-sync-' + u.uid) || 'null'); } catch (e) {}
     cloud.synced = cloud.synced || { exps: {}, cats: {}, recs: {}, merchants: {}, layouts: {}, smsFailed: {}, meta: '' };
     for (const k of Object.keys(COLS)) cloud.synced[k] = cloud.synced[k] || {};
     cloud.status = 'syncing'; startListeners();
   } else {
-    try { if (NATIVE && Android.clearFirebaseAuth) Android.clearFirebaseAuth(); } catch (e) {}
+    if (NATIVE) nativeFire('clearFirebaseAuth');
     cloud.status = 'ready';
   }
   refreshCloudUI();
@@ -723,6 +749,10 @@ function collItems(k) { return k === 'merchants' ? Object.values(state.merchants
 function persistSynced() { if (cloud.user) localStorage.setItem('md-sync-' + cloud.user.uid, JSON.stringify(cloud.synced)); }
 function upsertLocal(k, id, data) {
   data = cleanItem(data); if (!data) return;
+  if (k === 'exps' && !data.date) data.date = today();
+  if (k === 'recs' && !data.startYm) data.startYm = thisMonth();
+  if (k === 'cats' && !Array.isArray(data.subs)) data.subs = [];
+  for (const f of ['desc', 'name', 'alias']) if (f in data && data[f] != null && typeof data[f] !== 'string') data[f] = String(data[f]);
   if (k === 'merchants') { const mk = String(data.key || id); if (!BAD_KEYS.has(mk)) state.merchants[mk] = data; return; }
   if (k === 'exps' && state.recs.some((r) => safeId(r.id) === id)) return;
   if (k === 'recs') state.exps = state.exps.filter((e) => safeId(e.id) !== id);
@@ -930,7 +960,7 @@ function monthStrip() {
   let from = shiftMonth(cur, -18), to = shiftMonth(cur, 6);
   if (ui.ym < from) from = ui.ym; if (ui.ym > to) to = ui.ym;
   const ms = []; for (let m = from; m <= to; m = shiftMonth(m, 1)) ms.push(m);
-  return `<div class="mstrip" id="mstrip" role="tablist" aria-label="Selecionar mês">${ms.map((m) => `<button class="mchip ${m === ui.ym ? 'sel' : ''} ${m === cur ? 'now' : ''}" role="tab" aria-selected="${m === ui.ym}" data-action="set-month" data-ym="${m}"><b>${monthName(m, { month: 'short' })}</b><small>${m.slice(0, 4)}</small></button>`).join('')}</div>`;
+  return `<div class="mstrip" id="mstrip" role="tablist" aria-label="Selecionar mês">${ms.map((m) => `<button class="mchip ${m === ui.ym ? 'sel' : ''} ${m === cur ? 'now' : ''}" role="tab" aria-selected="${m === ui.ym}" data-action="set-month" data-ym="${esc(m)}"><b>${monthName(m, { month: 'short' })}</b><small>${esc(m.slice(0, 4))}</small></button>`).join('')}</div>`;
 }
 function viewHome() {
   const needSms = smsSupported() && !smsOn();
@@ -1141,7 +1171,7 @@ function renderHeader() {
   const sub = SUBS.includes(ui.tab);
   $('#top').innerHTML = `<div class="brand">${sub ? '<button class="back" data-action="back" aria-label="Voltar">‹</button>' : ''}<div style="min-width:0">
     <small>${sub ? 'Mais' : 'Minhas Despesas'}</small><h1>${TITLES[ui.tab]}</h1>
-    ${MONTHLY.includes(ui.tab) ? `<div class="month"><button data-action="prev" aria-label="Mês anterior">‹</button><span>${monthLabel(ui.ym)}</span><button data-action="next" aria-label="Próximo mês">›</button></div>` : ''}</div></div>
+    ${MONTHLY.includes(ui.tab) ? `<div class="month"><button data-action="prev" aria-label="Mês anterior">‹</button><span>${esc(monthLabel(ui.ym))}</span><button data-action="next" aria-label="Próximo mês">›</button></div>` : ''}</div></div>
     <button class="icon-btn" data-action="goto-sub" data-tab="nuvem" aria-label="Nuvem e sincronização"><svg class="i" viewBox="0 0 24 24"><path d="M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 9.5a4.5 4.5 0 0 1-1 8.5z"/></svg><i class="cdot" id="cloudDot" style="background:${cloudColor()}"></i></button>`;
 }
 function render(anim = false) {
@@ -1236,7 +1266,7 @@ function openOcc(id) {
   const inc = o.type === 'receita'; const c = catById(o.catId);
   sheetCtx = { type: 'occ', recId, ym, occId: id, cents: Math.round(o.value * 100) };
   openSheet(`<h3>${esc(o.desc)}</h3>
-    <div class="occ-head"><span>${esc(c.icon)} ${esc(catLabel(o.catId, o.subId))}</span><span>·</span><span>${inc ? 'Recebe' : 'Vence'} ${dmy(o.date)}</span></div>
+    <div class="occ-head"><span>${esc(c.icon)} ${esc(catLabel(o.catId, o.subId))}</span><span>·</span><span>${inc ? 'Recebe' : 'Vence'} ${esc(dmy(o.date))}</span></div>
     <div class="amount-in ${inc ? 'inc' : ''}"><span>R$</span><input id="oAmount" inputmode="numeric" autocomplete="off" aria-label="Valor deste mês" value="${num(o.value)}" /></div>
     <p class="note" style="margin:-8px 0 16px">Alterar o valor aqui muda só ${monthName(ym).toLowerCase()}.</p>
     <div class="stack">
@@ -1320,10 +1350,10 @@ function openNotifDisclosure() {
     <div class="raw"><b>Privacidade e controle</b>• Mensageiros pessoais (WhatsApp, Telegram, Instagram, Messenger, Discord, Slack e Teams) vêm <b>ignorados por padrão</b>.<br>• Você pode escolher quais apps ignorar em <i>Mais › Captura de Notificações › Apps ignorados no Push</i>.<br>• O processamento ocorre no seu celular; os dados só são enviados à nuvem se você criar conta opcionalmente em <i>Mais › Nuvem</i>.</div>
     <div class="stack"><button class="btn btn-primary" data-action="notif-enable">Concordar e abrir configurações</button><button class="btn btn-soft" data-action="close-sheet">Agora não</button></div>`);
 }
-function openPushAppsSheet() {
-  if (!NATIVE || !Android.getPushFilterApps) return toast('Disponível apenas no app Android');
+async function openPushAppsSheet() {
+  if (!NATIVE || !window.AndroidSecure) return toast('Disponível apenas no app Android');
   let apps = [];
-  try { apps = JSON.parse(Android.getPushFilterApps() || '[]'); } catch (e) {}
+  try { apps = JSON.parse((await nativeCall('getPushFilterApps')) || '[]'); } catch (e) {}
   sheetCtx = { type: 'pushapps', apps, q: '' };
   openSheet(`<h3>Apps ignorados no Push</h3>
     <p class="raw"><b>Como funciona</b>Marque os aplicativos cujas notificações <b>não</b> devem virar despesas (ex.: WhatsApp, Telegram). Apps desmarcados continuam monitorados normalmente.</p>
@@ -1359,7 +1389,7 @@ function runLayoutTest() {
   if (!p) { out.innerHTML = '<p class="err">Este layout não encontrou os campos obrigatórios. Confira o padrão, o remetente e a frase obrigatória.</p>'; return; }
   if (p.ignored) { out.innerHTML = '<p class="note">Esta mensagem será ignorada por este layout.</p>'; return; }
   const c = guessCat(p.desc);
-  out.innerHTML = `<div class="parsed"><div class="tx"><span class="cat-ico sm" style="--c:${esc(catById(c.catId).color)}">${esc(catById(c.catId).icon)}</span><span class="tx-mid"><b>${esc(p.desc)}</b><small>${esc(catLabel(c.catId, c.subId))} · ${dmy(p.date)}${p.bank ? ' · ' + esc(p.bank) : ''}</small></span><b class="tx-amt">−${brl(p.value)}</b></div><div class="parsed-meta"><span>Layout reconhecido</span>${p.card ? `<span>Final ${esc(p.card)}</span>` : ''}${p.installments ? `<span>${p.installments.current}/${p.installments.total} parcelas</span>` : ''}</div></div>`;
+  out.innerHTML = `<div class="parsed"><div class="tx"><span class="cat-ico sm" style="--c:${esc(catById(c.catId).color)}">${esc(catById(c.catId).icon)}</span><span class="tx-mid"><b>${esc(p.desc)}</b><small>${esc(catLabel(c.catId, c.subId))} · ${esc(dmy(p.date))}${p.bank ? ' · ' + esc(p.bank) : ''}</small></span><b class="tx-amt">−${brl(p.value)}</b></div><div class="parsed-meta"><span>Layout reconhecido</span>${p.card ? `<span>Final ${esc(p.card)}</span>` : ''}${p.installments ? `<span>${p.installments.current}/${p.installments.total} parcelas</span>` : ''}</div></div>`;
 }
 function autoTemplate() {
   const raw = $('#lTest')?.value.trim(); if (!raw) { toast('Cole primeiro uma mensagem de exemplo'); return; }
@@ -1455,7 +1485,10 @@ function loadSample() {
 }
 
 function download(name, content, type) {
-  if (NATIVE && Android.saveFile) { const ok = Android.saveFile(name, content, type); toast(ok ? `${name} salvo em Downloads` : 'Não foi possível salvar o arquivo'); return; }
+  if (NATIVE && window.AndroidSecure) {
+    nativeCall('saveFile', name, content, type).then((ok) => toast(ok ? `${name} salvo em Downloads` : 'Não foi possível salvar o arquivo'), () => toast('Não foi possível salvar o arquivo'));
+    return;
+  }
   const url = URL.createObjectURL(new Blob([content], { type }));
   const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 500);
@@ -1645,22 +1678,22 @@ const actions = {
   },
   'push-apps': () => openPushAppsSheet(),
   'toggle-push-app': (t) => {
-    const pkg = t.dataset.pkg; if (!pkg || !NATIVE || !Android.setPushAppBlocked) return;
+    const pkg = t.dataset.pkg; if (!pkg || !NATIVE || !window.AndroidSecure) return;
     const blocked = !!t.checked;
-    Android.setPushAppBlocked(pkg, blocked);
+    nativeFire('setPushAppBlocked', pkg, blocked);
     const item = sheetCtx?.apps?.find((x) => x.pkg === pkg);
     if (item) item.blocked = blocked;
     toast(blocked ? 'App ignorado no Push' : 'App monitorado no Push');
   },
   'block-exp-app': (t) => {
     const pkg = t.dataset.pkg, name = t.dataset.name || pkg;
-    if (!pkg || !NATIVE || !Android.setPushAppBlocked) return;
+    if (!pkg || !NATIVE || !window.AndroidSecure) return;
     if (!confirm(`Ignorar futuras notificações de “${name}”?`)) return;
-    Android.setPushAppBlocked(pkg, true);
+    nativeFire('setPushAppBlocked', pkg, true);
     toast(`${name} adicionado aos apps ignorados`);
   },
-  'sms-import': () => {
-    let list = []; try { list = JSON.parse(Android.readInbox(60) || '[]'); } catch (e) {}
+  'sms-import': async () => {
+    let list = []; try { list = JSON.parse((await nativeCall('readInbox', 60)) || '[]'); } catch (e) {}
     const before = state.smsFailed.length, n = addFromSms(list).added, failAdded = state.smsFailed.length - before; closeSheet(); render();
     toast(n ? `${n} despesa${n > 1 ? 's' : ''} importada${n > 1 ? 's' : ''}${failAdded ? ` · ${failAdded} para revisar` : ''}` : failAdded ? `${failAdded} SMS para revisar em Layouts` : 'Nenhuma compra nova encontrada');
   },
@@ -1675,7 +1708,7 @@ const actions = {
     const p = result.parsed, resolved = resolveMerchant(p, 'dry'), known = resolved.key && state.merchants[resolved.key];
     const cat = known ? validCat(known.catId, known.subId) : resolved.cat;
     out.innerHTML = `<div class="parsed">${txHTML({ id: '', kind: 'exp', type: 'despesa', desc: known && known.alias ? known.alias : resolved.desc, value: p.value, date: p.date, catId: cat.catId, subId: cat.subId })}
-      <div class="parsed-meta"><span>${p.kind === 'pix' ? 'Pix' : p.kind === 'saque' ? 'Saque' : 'Compra'}</span>${p.bank ? `<span>${esc(p.bank)}</span>` : ''}${p.card ? `<span>Final ${esc(p.card)}</span>` : ''}<span>${dmy(p.date)}</span><span>${p.layoutId === 'generic' ? 'Leitor genérico' : 'Layout: ' + esc(state.layouts.find((l) => l.id === p.layoutId)?.name || 'personalizado')}</span>${p.installments ? `<span>Parcela ${p.installments.current}/${p.installments.total}</span>` : ''}</div></div>
+      <div class="parsed-meta"><span>${p.kind === 'pix' ? 'Pix' : p.kind === 'saque' ? 'Saque' : 'Compra'}</span>${p.bank ? `<span>${esc(p.bank)}</span>` : ''}${p.card ? `<span>Final ${esc(p.card)}</span>` : ''}<span>${esc(dmy(p.date))}</span><span>${p.layoutId === 'generic' ? 'Leitor genérico' : 'Layout: ' + esc(state.layouts.find((l) => l.id === p.layoutId)?.name || 'personalizado')}</span>${p.installments ? `<span>Parcela ${p.installments.current}/${p.installments.total}</span>` : ''}</div></div>
       <div class="stack" style="margin-bottom:10px"><button class="btn btn-primary" data-action="sms-test-add">Adicionar como despesa</button></div>`;
   },
   'sms-test-add': () => { if (!sheetCtx.parsed) return; const n = addFromSms([sheetCtx.parsed]).added; closeSheet(); render(); toast(n ? 'Despesa adicionada' : 'Essa mensagem já foi lançada ou não reconhecida'); },
@@ -1731,7 +1764,7 @@ const actions = {
       await F.deleteDoc(F.doc(db, 'users', uidv, 'meta', 'estado')).catch(() => {});
       await Au.deleteUser(cloud.user);
       localStorage.removeItem('md-sync-' + uidv);
-      try { if (NATIVE && Android.clearFirebaseAuth) Android.clearFirebaseAuth(); } catch (e) {}
+      if (NATIVE) nativeFire('clearFirebaseAuth');
       toast('Conta e dados na nuvem excluídos');
     } catch (e) {
       if (e && e.code === 'auth/requires-recent-login') {
