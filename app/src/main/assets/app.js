@@ -1191,9 +1191,9 @@ function openReview() {
   if (!list.length) { closeSheet(); toast('Tudo revisado ✓'); render(); return; }
   openSheet(`<h3>Revisar lançamentos automáticos</h3>
     <p class="note" style="text-align:left;margin:0 0 10px">Confira se o estabelecimento e a categoria que o app entendeu estão certos. Tocar em ✓ confirma; tocar no lançamento permite corrigir (e o app aprende).</p>
-    <div class="card" style="background:var(--surface2)">${list.slice(0, 30).map((e) => { const c = catById(e.catId); return `<div class="tx" style="cursor:default">
-      <button class="tx-mid" style="all:unset;flex:1;min-width:0;cursor:pointer" data-action="edit-exp" data-id="${esc(e.id)}"><span class="cat-ico sm" style="--c:${esc(c.color)};float:left;margin-right:10px">${esc(c.icon)}</span><b>${esc(e.desc)}</b><small style="display:block">${esc(catLabel(e.catId, e.subId))} · ${esc(e.date.slice(8) + '/' + e.date.slice(5, 7))} · −${brl(e.value)}</small></button>
-      <button class="btn btn-primary" style="padding:8px 14px" data-action="review-ok" data-id="${esc(e.id)}" aria-label="Confirmar ${esc(e.desc)}">✓</button></div>`; }).join('')}</div>
+    <div class="card" style="background:var(--surface2)">${list.slice(0, 30).map((e) => { const c = catById(e.catId); return `<div class="tx" style="padding:10px 0">
+      <button class="tx" style="flex:1;min-width:0;width:auto;padding:0;border:0" data-action="edit-exp" data-id="${esc(e.id)}"><span class="cat-ico sm" style="--c:${esc(c.color)}">${esc(c.icon)}</span><span class="tx-mid"><b>${esc(e.desc)}</b><small>${esc(catLabel(e.catId, e.subId))} · ${esc(e.date.slice(8) + '/' + e.date.slice(5, 7))} · −${esc(brl(e.value))}</small></span></button>
+      <button class="btn btn-primary" style="flex:none;width:48px;height:40px;border-radius:12px;font-size:18px" data-action="review-ok" data-id="${esc(e.id)}" aria-label="Confirmar ${esc(e.desc)}">✓</button></div>`; }).join('')}</div>
     ${list.length > 30 ? `<p class="note">Mostrando 30 de ${list.length}.</p>` : ''}
     <div class="stack"><button class="btn btn-primary" data-action="review-all">Confirmar todos (${list.length})</button></div>`);
   sheetCtx = { type: 'review' };
