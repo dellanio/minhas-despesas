@@ -130,6 +130,9 @@ object FirestoreBgSync {
 
         appendOp(appCtx, opObj)
         triggerAsyncFlush(appCtx)
+        try {
+            BudgetAlerts.onExpense(appCtx, s.catId, s.date, if (s.installmentTotal >= 2) s.installmentValue else s.value)
+        } catch (_: Exception) { }
     }
 
     fun enqueueDelete(ctx: Context, itemId: String) {

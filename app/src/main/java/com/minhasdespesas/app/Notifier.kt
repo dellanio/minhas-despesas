@@ -111,4 +111,31 @@ object Notifier {
 
         ctx.getSystemService(NotificationManager::class.java)?.notify(notifId, n)
     }
+
+    private const val CHANNEL_ALERTS = "alertas"
+
+    /** Aviso simples (orcamento, conta a vencer). Toque abre o app. */
+    fun alert(ctx: Context, notifId: Int, title: String, text: String) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_ALERTS, "Alertas e lembretes", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "Orçamento perto do limite e contas a vencer"
+        })
+        val open = PendingIntent.getActivity(
+            ctx, notifId, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val n = Notification.Builder(ctx, CHANNEL_ALERTS)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setColor(Color.parseColor("#D4F56A"))
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        nm.notify(notifId, n)
+    }
 }

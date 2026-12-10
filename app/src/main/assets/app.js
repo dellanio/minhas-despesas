@@ -191,9 +191,29 @@ function saveLocal() {
     if (typeof window.Android !== 'undefined' && Android.syncClassifierData) {
       Android.syncClassifierData(JSON.stringify(state.merchants || {}), JSON.stringify(state.cats || []));
     }
+    if (typeof window.Android !== 'undefined' && Android.syncSnapshot) Android.syncSnapshot(JSON.stringify(buildSnapshot()));
   } catch (e) {}
 }
 function save() { saveLocal(); scheduleSync(); }
+
+/* Resumo do mês enviado ao lado nativo (widget, alertas de orçamento e lembretes de contas em segundo plano). */
+function buildSnapshot() {
+  const ym = thisMonth(), list = entries(ym);
+  const exps = list.filter(isExp), t = totalsBy(exps);
+  const cats = catsOf('despesa').filter((c) => +c.budget > 0).map((c) => ({ id: c.id, name: c.name, budget: +c.budget, spent: r2(t[c.id] || 0) }));
+  const bills = list.concat(entries(shiftMonth(ym, 1))).filter((e) => e.kind === 'rec' && isExp(e)).slice(0, 120)
+    .map((e) => ({ id: e.id, desc: e.desc, value: e.value, date: e.date, paid: !!e.paid }));
+  return { ym, total: sum(exps), income: sum(list.filter((e) => !isExp(e))), budget: r2(cats.reduce((a, c) => a + c.budget, 0)), cats, bills };
+}
+/* Aviso dentro do app quando o lançamento recém-criado leva a categoria a 80% ou 100% do orçamento. */
+function budgetNote(catId, ym, added) {
+  const c = catById(catId); if (!(+c.budget > 0)) return '';
+  const spent = totalsBy(entries(ym).filter(isExp))[catId] || 0;
+  const lvl = Features.crossedLevel(spent - added, spent, +c.budget);
+  if (lvl === 100) return `⚠️ ${c.name} passou do orçamento: ${brl(spent)} de ${brl(c.budget)}`;
+  if (lvl === 80) return `${c.name} já está em ${Math.round((spent / c.budget) * 100)}% do orçamento`;
+  return '';
+}
 
 const catById = (id) => state.cats.find((c) => c.id === id) || { id, name: 'Sem categoria', icon: '❔', color: '#5C6170', budget: 0, subs: [], type: 'despesa' };
 const subName = (catId, subId) => { if (!subId) return ''; const s = catById(catId).subs.find((x) => x.id === subId); return s ? s.name : ''; };
@@ -1296,6 +1316,9 @@ function openSettings() {
   const lockOn = lockAvail && Android.isLockEnabled();
   openSheet(`<h3>Captura e dados</h3>
     ${lockAvail ? `<div class="sec-label">Segurança</div><div class="card" style="background:var(--surface2)"><button class="set-row" data-action="toggle-lock"><span class="si">🔒</span><div>Bloquear o app<small>${lockOn ? 'Ativado: pede PIN, padrão ou biometria ao abrir' : 'Pedir PIN, padrão ou biometria do aparelho ao abrir'}</small></div></button></div>` : ''}
+    ${NATIVE && Android.getAlertPref ? `<div class="sec-label">Avisos</div><div class="card" style="background:var(--surface2)">
+      <button class="set-row" data-action="toggle-alert" data-v="budget"><span class="si">${Android.getAlertPref('budget') ? '🔔' : '🔕'}</span><div>Alertas de orçamento<small>${Android.getAlertPref('budget') ? 'Ativado: avisa ao chegar a 80% e 100% do orçamento da categoria' : 'Desativado'}</small></div></button>
+      <button class="set-row" data-action="toggle-alert" data-v="reminders"><span class="si">${Android.getAlertPref('reminders') ? '🔔' : '🔕'}</span><div>Lembretes de contas<small>${Android.getAlertPref('reminders') ? 'Ativado: avisa no dia anterior e no dia do vencimento' : 'Desativado'}</small></div></button></div>` : ''}
     <div class="sec-label">Leitura de compras</div>
     <div class="card" style="background:var(--surface2)">
       ${!NATIVE ? `<div class="set-row"><span class="si">ℹ️</span><div>Leitura automática indisponível<small>Funciona só no app Android instalado</small></div></div>`
@@ -1551,6 +1574,7 @@ const actions = {
       state.smsFailed = state.smsFailed.filter((x) => x.id !== c.fromFailId);
     }
     let msg = c.id ? 'Lançamento atualizado' : 'Lançamento adicionado';
+    let note = '';
     if (c.id) {
       const ex = state.exps.find((x) => x.id === c.id);
       if (ex.mkey && (ex.catId !== data.catId || ex.subId !== data.subId || ex.desc !== data.desc)) {
@@ -1561,10 +1585,13 @@ const actions = {
         const n = applyMerchant(ex.mkey, ex.id);
         msg = `Aprendi: ${m.alias || m.name} → ${catLabel(m.catId, m.subId)}${n ? ` · +${n} atualizado${n > 1 ? 's' : ''}` : ''}`;
       } else Object.assign(ex, data, ex.catId !== data.catId ? { catAuto: false } : {});
-    } else state.exps.push({ id: uid(), ...data });
+    } else {
+      state.exps.push({ id: uid(), ...data });
+      if (data.type === 'despesa') note = budgetNote(data.catId, date.slice(0, 7), value);
+    }
     save(); buzz();
     const moved = date.slice(0, 7) !== ui.ym; ui.ym = date.slice(0, 7);
-    closeSheet(); render(); toast(moved && !c.id ? `Salvo em ${monthName(ui.ym).toLowerCase()}` : msg);
+    closeSheet(); render(); toast(note || (moved && !c.id ? `Salvo em ${monthName(ui.ym).toLowerCase()}` : msg));
   },
   'del-exp': () => {
     const i = state.exps.findIndex((x) => x.id === sheetCtx.id); if (i < 0) return;
@@ -1641,6 +1668,7 @@ const actions = {
   install: async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; closeSheet(); },
   'sms-enable': () => { if (NATIVE && smsSupported()) Android.requestSmsPermission(); else toast('Disponível apenas na versão direta Android'); },
   'toggle-lock': () => { if (!NATIVE || !Android.setLockEnabled) return; Android.setLockEnabled(!Android.isLockEnabled()); toast(Android.isLockEnabled() ? 'Bloqueio ativado' : 'Bloqueio desativado'); openSettings(); },
+  'toggle-alert': (t) => { const k = t.dataset.v; if (!NATIVE || !Android.setAlertPref) return; Android.setAlertPref(k, !Android.getAlertPref(k)); openSettings(); },
   'notif-disclosure': () => openNotifDisclosure(),
   'notif-enable': () => { closeSheet(); if (NATIVE && Android.requestNotificationAccess) Android.requestNotificationAccess(); else toast('Disponível apenas no app Android'); },
   'post-notif-enable': () => { if (NATIVE && Android.requestPostNotifications) Android.requestPostNotifications(); },

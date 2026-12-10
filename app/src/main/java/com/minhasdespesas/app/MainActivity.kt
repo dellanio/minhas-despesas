@@ -256,6 +256,18 @@ class MainActivity : Activity() {
         }
 
         @JavascriptInterface
+        fun syncSnapshot(json: String) { Snapshot.save(this@MainActivity, json) }
+
+        @JavascriptInterface
+        fun getAlertPref(name: String): Boolean = AlertPrefs.enabled(this@MainActivity, name)
+
+        @JavascriptInterface
+        fun setAlertPref(name: String, on: Boolean) {
+            AlertPrefs.set(this@MainActivity, name, on)
+            if (name == AlertPrefs.REMINDERS) ReminderScheduler.update(this@MainActivity)
+        }
+
+        @JavascriptInterface
         fun isSmsSupported(): Boolean = BuildConfig.SMS_ENABLED
 
         @JavascriptInterface
