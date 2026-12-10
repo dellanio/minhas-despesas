@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Política de Privacidade — Minhas Despesas</title>
+  <style>
+    :root {
+      --bg: #0b0c10;
+      --card: #15171e;
+      --text: #e8eaed;
+      --muted: #9aa0a6;
+      --accent: #d4f56a;
+      --border: #262934;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      padding: 24px 16px 64px;
+    }
+    main {
+      max-width: 780px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px 28px;
+    }
+    h1 {
+      margin-top: 0;
+      color: var(--accent);
+      font-size: 1.85rem;
+      line-height: 1.25;
+    }
+    h2 {
+      margin-top: 28px;
+      font-size: 1.2rem;
+      color: #ffffff;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+    }
+    p, li { color: var(--text); }
+    .meta {
+      color: var(--muted);
+      font-size: 0.92rem;
+      margin-bottom: 24px;
+    }
+    .box {
+      background: #101218;
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin: 16px 0;
+    }
+    a { color: var(--accent); }
+    code {
+      background: #1f222c;
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 0.92em;
+    }
+    footer {
+      max-width: 780px;
+      margin: 20px auto 0;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Política de Privacidade — Minhas Despesas</h1>
+    <p class="meta">
+      <strong>Aplicativo:</strong> Minhas Despesas (<code>com.planoplusdev.minhasdespesas</code>)<br>
+      <strong>Desenvolvedor:</strong> PlanoPlus Dev (<a href="mailto:planoplusdev@gmail.com">planoplusdev@gmail.com</a>)<br>
+      <strong>Última atualização:</strong> Novembro de 2026
+    </p>
+
+    <p>
+      O <strong>Minhas Despesas</strong> foi desenvolvido para ajudar você a registrar, categorizar e acompanhar seus gastos pessoais de forma simples, rápida e privada. Esta Política de Privacidade explica quais dados o aplicativo utiliza, como eles são processados e como você pode controlá-los ou excluí-los a qualquer momento.
+    </p>
+
+    <h2>1. Dados tratados pelo aplicativo</h2>
+    <ul>
+      <li><strong>Lançamentos financeiros inseridos ou capturados:</strong> valor, data, nome do estabelecimento, categoria, subcategoria, forma de pagamento, cartão e observações que você cadastra ou aprova no aplicativo.</li>
+      <li><strong>Notificações do dispositivo (opcional):</strong> somente se você conceder explicitamente o <em>Acesso a Notificações</em> do Android, o aplicativo analisa localmente notificações recebidas no aparelho para identificar avisos de compras, Pix ou transações bancárias e sugerir o registro automático.</li>
+      <li><strong>Conta na nuvem (opcional):</strong> caso você opte por ativar a sincronização em nuvem, utilizamos seu endereço de e-mail e um identificador único de usuário (UID) via Google Firebase Authentication para autenticar sua conta e sincronizar seus registros no Cloud Firestore.</li>
+    </ul>
+
+    <h2>2. Como funciona o Acesso a Notificações</h2>
+    <div class="box">
+      <strong>Processamento 100% local e filtrado:</strong> o texto completo das notificações é analisado exclusivamente dentro do seu dispositivo. Notificações que não correspondem a transações financeiras — bem como notificações de aplicativos bloqueados por você (como WhatsApp, Telegram, Instagram, Messenger, Discord, Slack e Teams, bloqueados por padrão) — são descartadas imediatamente e nunca armazenadas ou enviadas a servidores.
+    </div>
+    <p>
+      Você pode ativar, desativar ou escolher exatamente quais aplicativos podem ser lidos a qualquer momento nas configurações do aplicativo ou nas configurações do Android (<em>Acesso a notificações</em>).
+    </p>
+
+    <h2>3. Armazenamento e sincronização na nuvem</h2>
+    <p>
+      O aplicativo funciona totalmente <strong>offline</strong>, armazenando seus dados localmente no aparelho. A sincronização na nuvem (Firebase Authentication e Cloud Firestore, operados pelo Google LLC) é totalmente opcional e só ocorre se você criar ou conectar uma conta dentro da aba <em>Nuvem</em>.
+    </p>
+    <p>
+      Quando ativada, seus lançamentos, categorias, cartões, metas e orçamentos são armazenados em uma área privada e isolada vinculada exclusivamente ao seu usuário autenticado, protegida por criptografia em trânsito (HTTPS/TLS) e regras de acesso individuais no Firestore.
+    </p>
+
+    <h2>4. Compartilhamento de dados e anúncios</h2>
+    <ul>
+      <li><strong>Não vendemos</strong> nem alugamos seus dados pessoais ou financeiros.</li>
+      <li><strong>Não exibimos anúncios</strong> e não utilizamos SDKs de publicidade ou rastreamento de terceiros.</li>
+      <li>Os únicos terceiros envolvidos no armazenamento opcional em nuvem são os serviços do <strong>Google Firebase</strong> (Authentication e Cloud Firestore), utilizados estritamente para fornecer autenticação e sincronização dos seus próprios dados.</li>
+    </ul>
+
+    <h2 id="exclusao">5. Exclusão de conta e dos seus dados</h2>
+    <p>Você tem controle total sobre seus dados e pode excluí-los permanentemente a qualquer momento de duas formas:</p>
+    <ol>
+      <li>
+        <strong>Diretamente no aplicativo (exclusão imediata):</strong>
+        abra o <em>Minhas Despesas</em> &rarr; acesse a aba <strong>Mais</strong> &rarr; toque em <strong>Nuvem</strong> &rarr; toque em <strong>Excluir conta e dados na nuvem</strong>. Essa ação remove permanentemente todos os seus lançamentos, recorrências, cartões, categorias, regras, orçamentos e sua conta de autenticação no Firebase.
+      </li>
+      <li>
+        <strong>Por solicitação via e-mail:</strong>
+        envie uma mensagem para <a href="mailto:planoplusdev@gmail.com">planoplusdev@gmail.com</a> com o assunto <em>"Exclusão de conta — Minhas Despesas"</em> informando o e-mail cadastrado. Sua conta e todos os dados associados na nuvem serão excluídos em até 7 dias úteis.
+      </li>
+    </ol>
+    <p>
+      Para remover os dados armazenados localmente no dispositivo, basta limpar os dados do aplicativo nas configurações do Android ou desinstalá-lo.
+    </p>
+
+    <h2>6. Segurança</h2>
+    <p>
+      Adotamos boas práticas de segurança, incluindo comunicação cifrada via HTTPS/TLS e regras de isolamento por usuário no banco de dados em nuvem, garantindo que apenas a sua conta autenticada possa ler ou gravar seus registros.
+    </p>
+
+    <h2>7. Privacidade de crianças</h2>
+    <p>
+      O Minhas Despesas é um aplicativo de controle financeiro pessoal e não é direcionado a menores de 13 anos. Não coletamos intencionalmente dados pessoais de crianças.
+    </p>
+
+    <h2>8. Alterações nesta Política</h2>
+    <p>
+      Esta Política de Privacidade pode ser atualizada periodicamente para refletir melhorias no aplicativo ou exigências legais. A data da última atualização estará sempre indicada no topo desta página.
+    </p>
+
+    <h2>9. Contato</h2>
+    <p>
+      Em caso de dúvidas, solicitações sobre seus dados ou suporte, entre em contato pelo e-mail:
+      <a href="mailto:planoplusdev@gmail.com">planoplusdev@gmail.com</a>.
+    </p>
+  </main>
+  <footer>
+    &copy; 2026 PlanoPlus Dev — Minhas Despesas
+  </footer>
+</body>
+</html>
