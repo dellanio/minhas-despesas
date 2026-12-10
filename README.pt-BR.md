@@ -22,7 +22,7 @@
 
 ## ⬇️ Download
 
-- **APK Android (`v1.2.0`, flavor `direct` — SMS + Notificações):** baixe [`MinhasDespesas-v1.2.0-direct.apk`](https://github.com/dellanio/minhas-despesas/releases/download/v1.2.0/MinhasDespesas-v1.2.0-direct.apk) ou acesse a página de [Releases do GitHub](https://github.com/dellanio/minhas-despesas/releases/latest).
+- **APK Android (`v1.2.1`, flavor `direct` — SMS + Notificações):** baixe [`MinhasDespesas-v1.2.1-direct.apk`](https://github.com/dellanio/minhas-despesas/releases/download/v1.2.1/MinhasDespesas-v1.2.1-direct.apk) ou acesse a página de [Releases do GitHub](https://github.com/dellanio/minhas-despesas/releases/latest).
   - Funciona 100% offline sem configuração prévia (nenhuma chave Firebase vem embutida). Para sincronizar na nuvem, o assistente em **Mais → Nuvem (Firebase)** ajuda a criar e conectar o seu próprio projeto.
   - Para instalar no Android 10+, abra o `.apk` baixado e autorize **Instalar apps desconhecidos** se solicitado.
 - **Google Play (flavor `play` — Teste fechado / Alpha):** participe pelo link de [Testes do Google Play](https://play.google.com/apps/testing/com.planoplusdev.minhasdespesas) (apenas notificações push; permissões de SMS removidas conforme política da loja).
