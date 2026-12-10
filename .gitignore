@@ -1,0 +1,39 @@
+# Build
+.gradle/
+build/
+app/build/
+.idea/
+*.iml
+*.apk
+*.aab
+
+# Segredos e configuracao local (nunca publicar)
+local.properties
+*.p12
+*.jks
+*.keystore
+*.pem
+.env
+.env.*
+*service-account*.json
+app/src/main/assets/firebase-config.js
+
+# Configuracao do Claude Code
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+.mcp.json
+.claude-security/
+CLAUDE-SECURITY-*/
+
+# Caches locais
+.firebase/
+__pycache__/
+*.pyc
+
+# Arquivos pessoais que ficam so nesta maquina
+LEIA-ME.md
+scripts/
+play-store/ficha-loja.md
+play-store/screenshots/04-mais.png
+play-store/screenshots/05-relatorios.png

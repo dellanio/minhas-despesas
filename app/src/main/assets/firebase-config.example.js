@@ -1,0 +1,12 @@
+/* Configuracao do Firebase (opcional).
+   Copie este arquivo para firebase-config.js (que fica fora do Git) e cole o firebaseConfig do seu
+   projeto para o app ja vir configurado. Sem esse arquivo, o app funciona offline e a nuvem pode ser
+   configurada pelo app em Mais > Nuvem. */
+window.FIREBASE_CONFIG = {
+  apiKey: "COLE_SUA_API_KEY",
+  authDomain: "SEU_PROJETO.firebaseapp.com",
+  projectId: "SEU_PROJETO",
+  storageBucket: "SEU_PROJETO.firebasestorage.app",
+  messagingSenderId: "000000000000",
+  appId: "1:000000000000:web:0000000000000000000000"
+};
