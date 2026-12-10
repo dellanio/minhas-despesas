@@ -27,4 +27,11 @@ class SmsStoreTest {
         assertTrue(SmsStore.looksFinancial("Pago R$ 10,00"))
         assertFalse(SmsStore.looksFinancial("Ola, tudo bem?"))
     }
+
+    @Test fun espacoSemQuebraDoBanco() {
+        val t = "Compra aprovada R$\u00A045,90 no cartao final 1234"
+        assertTrue(SmsStore.looksFinancial(t))
+        assertEquals(4590L, SmsStore.extractAmountCents(t))
+        assertTrue(SmsStore.isExpenseLike("Compra\u00A0aprovada R$\u202F45,90"))
+    }
 }

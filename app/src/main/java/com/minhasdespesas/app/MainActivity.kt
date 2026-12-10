@@ -53,6 +53,7 @@ class MainActivity : Activity() {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         Notifier.createChannel(this)
         ReminderScheduler.update(this)
+        rebindListener()
         assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
@@ -225,6 +226,15 @@ class MainActivity : Activity() {
         web.evaluateJavascript("window.handleBack ? window.handleBack() : 0") { result ->
             if (result != "1") moveTaskToBack(true)
         }
+    }
+
+    /** Depois de atualizar o app o Android pode deixar o leitor de notificações desligado; pede para reconectar. */
+    private fun rebindListener() {
+        try {
+            val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: ""
+            if (flat.contains(packageName)) android.service.notification.NotificationListenerService.requestRebind(
+                android.content.ComponentName(this, PushNotificationListener::class.java))
+        } catch (_: Exception) {}
     }
 
     fun notifyJs() = runOnUiThread { js("window.onNativeSms&&onNativeSms()") }

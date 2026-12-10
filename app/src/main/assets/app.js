@@ -1467,6 +1467,7 @@ function openNotifDisclosure() {
   openSheet(`<h3>Acesso às Notificações</h3>
     <div class="raw"><b>Por que pedimos esta permissão?</b>O Minhas Despesas lê o texto de notificações recebidas no aparelho (bancos, carteiras digitais, apps de compras/delivery e avisos de compra) exclusivamente para extrair valor, estabelecimento e data e registrar suas despesas automaticamente.</div>
     <div class="raw"><b>Privacidade e controle</b>• Mensageiros pessoais (WhatsApp, Telegram, Instagram, Messenger, Discord, Slack e Teams) vêm <b>ignorados por padrão</b>.<br>• Você pode escolher quais apps ignorar em <i>Mais › Captura de Notificações › Apps ignorados no Push</i>.<br>• O processamento ocorre no seu celular; os dados só são enviados à nuvem se você criar conta opcionalmente em <i>Mais › Nuvem</i>.</div>
+    <div class="raw"><b>Se a opção aparecer cinza ou bloqueada</b>No Android 13 ou mais novo, apps instalados por APK têm essa permissão restrita. Abra <i>Configurações › Apps › Minhas Despesas</i>, toque nos três pontinhos (⋮) e em <b>Permitir configurações restritas</b>; depois volte e ative o acesso.<br>Em alguns bancos o Android 15 oculta o texto de notificações com números de cartão; nesses casos a captura por SMS cobre a compra.</div>
     <div class="stack"><button class="btn btn-primary" data-action="notif-enable">Concordar e abrir configurações</button><button class="btn btn-soft" data-action="close-sheet">Agora não</button></div>`);
 }
 function openPushAppsSheet() {

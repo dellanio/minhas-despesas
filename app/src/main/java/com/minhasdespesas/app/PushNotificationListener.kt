@@ -48,6 +48,13 @@ class PushNotificationListener : NotificationListenerService() {
             ?.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }
             ?: emptyList()
 
+        // Apps de mensagem/banco com MessagingStyle guardam o texto em EXTRA_MESSAGES, deixando EXTRA_TEXT vazio
+        val messages = try {
+            extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+                ?.mapNotNull { (it as? android.os.Bundle)?.getCharSequence("text")?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }
+                ?: emptyList()
+        } catch (_: Exception) { emptyList() }
+
         // Prefere bigText ou text direto; so usa InboxStyle (lines) quando text e bigText estao vazios,
         // evitando capturar resumos de multiplas notificacoes antigas sem FLAG_GROUP_SUMMARY
         val bodyPart = when {
@@ -55,6 +62,7 @@ class PushNotificationListener : NotificationListenerService() {
             text.isNotBlank() && bigText.isBlank() -> text
             text.isNotBlank() && bigText.isNotBlank() -> "$text - $bigText"
             lines.size == 1 -> lines[0]
+            lines.isEmpty() && messages.isNotEmpty() -> messages.last()
             else -> ""
         }
 
@@ -65,7 +73,7 @@ class PushNotificationListener : NotificationListenerService() {
             parts.add(subText)
         }
 
-        val combined = parts.joinToString(" - ").replace(Regex("\\s+"), " ").trim()
+        val combined = SmsStore.normalize(parts.joinToString(" - "))
         if (combined.isBlank()) return
         if (!SmsStore.looksFinancial(combined)) return
         if (!SmsStore.isExpenseLike(combined)) return
@@ -120,9 +128,10 @@ class PushNotificationListener : NotificationListenerService() {
                 if (chosen != null) {
                     val itemId = SmsStore.add(appCtx, chosen.appName, chosen.combined, chosen.ts, "push", chosen.pkg)
                     if (itemId != null) {
-                        Notifier.show(appCtx, chosen.combined, chosen.appName, "push", itemId, chosen.ts)
-                        FirestoreBgSync.enqueueExpense(appCtx, itemId, chosen.appName, chosen.pkg, chosen.combined, chosen.ts, "push")
-                        MainActivity.current?.get()?.notifyJs()
+                        // Cada etapa isolada: uma falha (ex.: nuvem, alerta) não pode derrubar o app nem perder o lançamento já enfileirado
+                        runCatching { Notifier.show(appCtx, chosen.combined, chosen.appName, "push", itemId, chosen.ts) }
+                        runCatching { FirestoreBgSync.enqueueExpense(appCtx, itemId, chosen.appName, chosen.pkg, chosen.combined, chosen.ts, "push") }
+                        runCatching { MainActivity.current?.get()?.notifyJs() }
                     }
                 }
             }

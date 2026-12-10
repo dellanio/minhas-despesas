@@ -22,13 +22,13 @@ class SmsReceiver : BroadcastReceiver() {
         val now = System.currentTimeMillis()
         var queued = false
         for ((from, sb) in byFrom) {
-            val body = sb.toString()
+            val body = SmsStore.normalize(sb.toString())
             if (!SmsStore.looksFinancial(body)) continue
             val itemId = SmsStore.add(ctx, from, body, now, "sms") ?: continue
             queued = true
             if (SmsStore.isExpenseLike(body)) {
-                Notifier.show(ctx, body, from, "sms", itemId, now)
-                FirestoreBgSync.enqueueExpense(ctx, itemId, from, "", body, now, "sms")
+                runCatching { Notifier.show(ctx, body, from, "sms", itemId, now) }
+                runCatching { FirestoreBgSync.enqueueExpense(ctx, itemId, from, "", body, now, "sms") }
             }
         }
         if (queued) MainActivity.current?.get()?.notifyJs()

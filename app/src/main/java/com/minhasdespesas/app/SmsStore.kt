@@ -48,12 +48,19 @@ object SmsStore {
         RegexOption.IGNORE_CASE
     )
 
-    fun looksFinancial(body: String): Boolean = MONEY.containsMatchIn(body)
+    /** Bancos costumam escrever "R$\u00A025,00" (espaço sem quebra); \s do regex não pega esse caractere. */
+    fun normalize(s: String): String =
+        s.replace(Regex("[\\u00A0\\u1680\\u2000-\\u200B\\u202F\\u205F\\u3000\\uFEFF]"), " ").replace(Regex("\\s+"), " ").trim()
 
-    fun isExpenseLike(body: String): Boolean =
-        BUY.containsMatchIn(body) && !SKIP.containsMatchIn(body)
+    fun looksFinancial(body: String): Boolean = MONEY.containsMatchIn(normalize(body))
 
-    fun extractAmountCents(body: String): Long {
+    fun isExpenseLike(body: String): Boolean {
+        val b = normalize(body)
+        return BUY.containsMatchIn(b) && !SKIP.containsMatchIn(b)
+    }
+
+    fun extractAmountCents(text: String): Long {
+        val body = normalize(text)
         for (m in FIRST_AMOUNT.findAll(body)) {
             val before = body.substring((m.range.first - 30).coerceAtLeast(0), m.range.first)
             if (Regex("limite|saldo|dispon", RegexOption.IGNORE_CASE).containsMatchIn(before)) continue
@@ -73,7 +80,7 @@ object SmsStore {
     @Synchronized
     fun add(ctx: Context, from: String, body: String, ts: Long, source: String = "sms", pkg: String = ""): String? {
         val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val normBody = body.replace(Regex("\\s+"), " ").trim()
+        val normBody = normalize(body)
         val bodyHash = ExpenseClassifier.smsHash(normBody)
         val cents = extractAmountCents(normBody)
         val senderKey = pkg.ifBlank { from.trim().lowercase() }
