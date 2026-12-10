@@ -26,20 +26,43 @@ class PushNotificationListener : NotificationListenerService() {
         private val seenSbnKeyAmount = ConcurrentHashMap<String, Long>()
         private val pendingByBurstKey = ConcurrentHashMap<String, PendingPush>()
         private val mainHandler = Handler(Looper.getMainLooper())
+        @Volatile var instance: PushNotificationListener? = null
     }
+
+    override fun onListenerConnected() { instance = this }
+    override fun onListenerDisconnected() { if (instance === this) instance = null }
+    override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
+        try { handle(sbn, false) } catch (_: Exception) {}
+    }
 
-        val pkg = sbn.packageName ?: return
-        if (pkg == packageName) return
+    /** Lê as notificações que já estão na tela e as trata como se tivessem acabado de chegar (sem o filtro de palavras). */
+    fun scanActive(): String {
+        val list = try { activeNotifications } catch (_: Exception) { null } ?: return "Não foi possível ler as notificações ativas."
+        var added = 0; var seen = 0
+        for (sbn in list) {
+            try {
+                val r = handle(sbn, true)
+                if (r == "ok") added++ else if (r != null) seen++
+            } catch (_: Exception) {}
+        }
+        if (added > 0) MainActivity.current?.get()?.notifyJs()
+        return if (added > 0) "$added compra(s) adicionada(s) para revisão." else if (seen > 0) "Nenhuma compra nova: as notificações financeiras já tinham sido lidas ou foram ignoradas." else "Nenhuma notificação com valor em R$ está na tela agora."
+    }
 
-        val notif = sbn.notification ?: return
+    /** Devolve "ok" (enfileirada), um motivo (ignorada) ou null (notificação sem interesse). */
+    private fun handle(sbn: StatusBarNotification, force: Boolean): String? {
+        val pkg = sbn.packageName ?: return null
+        if (pkg == packageName) return null
+
+        val notif = sbn.notification ?: return null
         // Ignora resumos de grupo e notificacoes continuas (player, GPS, saldo fixo)
-        if ((notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
-        if ((notif.flags and Notification.FLAG_ONGOING_EVENT) != 0) return
+        if ((notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return null
+        if ((notif.flags and Notification.FLAG_ONGOING_EVENT) != 0) return null
 
-        val extras = notif.extras ?: return
+        val extras = notif.extras ?: return null
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim() ?: ""
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim() ?: ""
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim() ?: ""
@@ -74,12 +97,18 @@ class PushNotificationListener : NotificationListenerService() {
         }
 
         val combined = SmsStore.normalize(parts.joinToString(" - "))
-        if (combined.isBlank()) return
-        if (!SmsStore.looksFinancial(combined)) return
-        if (!SmsStore.isExpenseLike(combined)) return
+        if (combined.isBlank()) return null
+        if (!SmsStore.looksFinancial(combined)) {
+            PushDiag.record(this, pkg, combined, "sem valor em R$", force)
+            return null
+        }
+        if (!force && !SmsStore.isExpenseLike(combined)) {
+            PushDiag.record(this, pkg, combined, SmsStore.rejectReason(combined) ?: "não reconhecida", false)
+            return "ignorada"
+        }
 
         val cents = SmsStore.extractAmountCents(combined)
-        if (cents <= 0L) return
+        if (cents <= 0L) { PushDiag.record(this, pkg, combined, "valor não reconhecido", force); return "ignorada" }
 
         val appName = try {
             val pm = packageManager
@@ -90,7 +119,15 @@ class PushNotificationListener : NotificationListenerService() {
         }
 
         PushAppFilter.recordSeenApp(this, pkg, appName)
-        if (PushAppFilter.isBlocked(this, pkg)) return
+        if (PushAppFilter.isBlocked(this, pkg)) { PushDiag.record(this, pkg, combined, "app na lista de ignorados", force); return "ignorada" }
+
+        if (force) {
+            val id = SmsStore.add(applicationContext, appName, combined, sbn.postTime, "push", pkg)
+            if (id == null) return "ignorada"
+            runCatching { Notifier.show(applicationContext, combined, appName, "push", id, sbn.postTime) }
+            runCatching { FirestoreBgSync.enqueueExpense(applicationContext, id, appName, pkg, combined, sbn.postTime, "push") }
+            return "ok"
+        }
 
         val now = System.currentTimeMillis()
         val sbnKey = sbn.key ?: ""
@@ -99,7 +136,7 @@ class PushNotificationListener : NotificationListenerService() {
             seenSbnKeyAmount.entries.removeIf { now - it.value > KEY_DEDUP_MS }
             val keyAmountSig = if (sbnKey.isNotBlank()) "$sbnKey|$cents" else ""
             if (keyAmountSig.isNotEmpty() && seenSbnKeyAmount.containsKey(keyAmountSig)) {
-                return
+                return "ignorada"
             }
 
             // Agrupa disparos simultaneos do mesmo app + mesmo valor numa janela de 850ms,
@@ -138,6 +175,7 @@ class PushNotificationListener : NotificationListenerService() {
             pendingByBurstKey[burstKey] = PendingPush(pkg, bestKey, appName, bestText, cents, existing?.ts ?: now, runnable)
             mainHandler.postDelayed(runnable, COALESCE_MS)
         }
+        return "ok"
     }
 
     private fun scoreDetail(s: String): Int {

@@ -34,4 +34,19 @@ class SmsStoreTest {
         assertEquals(4590L, SmsStore.extractAmountCents(t))
         assertTrue(SmsStore.isExpenseLike("Compra\u00A0aprovada R$\u202F45,90"))
     }
+
+    @Test fun compraComLimiteDisponivelContinuaDespesa() {
+        val t = "Compra no cartao de credito: R$ 34,90 em IFOOD. Limite disponivel R$ 1.000,00"
+        assertTrue(SmsStore.isExpenseLike(t))
+        assertEquals(3490L, SmsStore.extractAmountCents(t))
+        assertTrue(SmsStore.isExpenseLike("Compra aprovada R$ 20,00 no cartao final 1234. Saldo disponivel R$ 80,00"))
+    }
+
+    @Test fun avisoDeFaturaNaoEhDespesa() = assertFalse(SmsStore.isExpenseLike("Sua fatura fechou: pagamento de R$ 900,00 ate dia 10"))
+
+    @Test fun motivoDaRejeicao() {
+        assertEquals("sem valor em R$", SmsStore.rejectReason("Compra aprovada 12,50"))
+        assertTrue(SmsStore.rejectReason("Aproveite cupom de R$ 10,00")!!.contains("não-compra"))
+        assertEquals(null, SmsStore.rejectReason("Compra aprovada R$ 12,50 em LOJA"))
+    }
 }

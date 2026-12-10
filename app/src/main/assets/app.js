@@ -1394,6 +1394,8 @@ function openSettings() {
            <div class="set-row"><span class="si">${non ? '✅' : '🔔'}</span><div>Leitura de Notificações ${non ? 'ativa' : 'pendente'}<small>${non ? 'Notificações push de bancos, delivery, carteiras e mensagens' : 'Permita acesso às notificações do Android'}</small></div></div>
            ${!non ? `<button class="set-row" data-action="notif-disclosure"><span class="si">⚙️</span><div>Conceder Acesso a Notificações<small>Veja o aviso de privacidade e abra as configurações</small></div></button>` : ''}
            ${!pnon ? `<button class="set-row" data-action="post-notif-enable"><span class="si">📢</span><div>Permitir alertas de confirmação<small>Exibe notificação com botões Editar e Excluir</small></div></button>` : ''}
+           ${non ? `<button class="set-row" data-action="push-scan"><span class="si">🔄</span><div>Forçar leitura das notificações ativas<small>Lê agora o que está na barra de notificações do Android</small></div></button>` : ''}
+           <button class="set-row" data-action="push-diag"><span class="si">🔎</span><div>Notificações ignoradas<small>Veja por que uma notificação não virou compra</small></div></button>
            <button class="set-row" data-action="push-apps"><span class="si">🚫</span><div>Apps ignorados no Push<small>Bloquear mensageiros (WhatsApp, Telegram) ou outros apps</small></div></button>`}
       <button class="set-row" data-action="sms-test"><span class="si">🧪</span><div>Testar uma mensagem<small>Cole um SMS/notificação e veja como o app entende</small></div></button>
       <button class="set-row" data-action="goto-sub" data-tab="layouts"><span class="si">🧩</span><div>Layouts de leitura<small>Editar regras e revisar mensagens com erro</small></div></button>
@@ -1847,6 +1849,19 @@ const actions = {
     else window.open(url, '_blank');
   },
   'push-apps': () => openPushAppsSheet(),
+  'push-scan': () => {
+    if (!NATIVE || !Android.scanActiveNotifications) return toast('Disponível apenas no app Android');
+    toast(Android.scanActiveNotifications()); setTimeout(pullPending, 400);
+  },
+  'push-diag': () => {
+    if (!NATIVE || !Android.getPushDiagnostics) return toast('Disponível apenas no app Android');
+    let list = []; try { list = JSON.parse(Android.getPushDiagnostics() || '[]'); } catch (e) {}
+    openSheet(`<h3>Notificações ignoradas</h3><p class="note">Notificações com valor que não viraram compra, e o motivo. Guardadas só neste aparelho (as últimas 25).</p>
+      ${list.length ? list.map((i) => `<div class="raw"><b>${esc(i.pkg)}</b>${esc(i.text)}<br><i>Motivo: ${esc(i.reason)}</i></div>`).join('') : '<div class="empty"><p>Nada ignorado até agora.</p></div>'}
+      <div class="stack">${list.length ? '<button class="btn btn-soft" data-action="push-diag-clear">Limpar lista</button>' : ''}<button class="btn btn-primary" data-action="close-sheet">Fechar</button></div>`);
+    sheetCtx = { type: 'diag' };
+  },
+  'push-diag-clear': () => { if (Android.clearPushDiagnostics) Android.clearPushDiagnostics(); closeSheet(); toast('Lista limpa'); },
   'toggle-push-app': (t) => {
     const pkg = t.dataset.pkg; if (!pkg || !NATIVE || !Android.setPushAppBlocked) return;
     const blocked = !!t.checked;

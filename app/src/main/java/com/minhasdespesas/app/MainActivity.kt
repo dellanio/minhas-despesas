@@ -321,6 +321,20 @@ class MainActivity : Activity() {
             }
         }
 
+        /** Lê as notificações que estão na tela agora. Devolve uma mensagem para mostrar ao usuário. */
+        @JavascriptInterface
+        fun scanActiveNotifications(): String {
+            if (!hasNotificationAccess()) return "Ative primeiro o acesso às notificações."
+            val l = PushNotificationListener.instance ?: run { rebindListener(); return "O leitor está reconectando. Tente de novo em alguns segundos." }
+            return l.scanActive()
+        }
+
+        @JavascriptInterface
+        fun getPushDiagnostics(): String = PushDiag.json(this@MainActivity)
+
+        @JavascriptInterface
+        fun clearPushDiagnostics() { PushDiag.clear(this@MainActivity) }
+
         @JavascriptInterface
         fun requestSmsPermission() { runOnUiThread { askSms() } }
 

@@ -39,7 +39,7 @@ object SmsStore {
         "recebid[oa]\\s+(?:pix|transfer|via\\s+pix|em\\s+conta)|" +
         "(?:pix|transfer[eê]ncia|dep[oó]sito|valor|cr[eé]dito|dinheiro|cashback|sal[aá]rio)\\s+recebid|" +
         "cr[eé]dito\\s+em\\s+conta|dep[oó]sito|" +
-        "fatura|c[oó]digo|token|senha|bloquead|saldo\\s+dispon|limite\\s+dispon|extrato|" +
+        "(?:sua|nova)\\s+fatura|fatura\\s+(?:fechou|fechada|vence|vencer|dispon|atual|aberta)|c[oó]digo|token|senha|bloquead|extrato|" +
         "pedido\\s+(?:enviad|entreg)|saiu\\s+para\\s+entrega|motorista\\s+a\\s+caminho|" +
         "cupom|cupons|oferta|promo[cç][aã]o|aproveite|a\\s+partir\\s+de|ganhe|gr[aá]tis|" +
         "empr[eé]stimo|pr[eé]-aprovad|simule|concorra|sorteio|imperd[ií]vel|expira|" +
@@ -57,6 +57,16 @@ object SmsStore {
     fun isExpenseLike(body: String): Boolean {
         val b = normalize(body)
         return BUY.containsMatchIn(b) && !SKIP.containsMatchIn(b)
+    }
+
+    /** Motivo legível pelo qual o texto não vira despesa (null = vira). Usado no diagnóstico de notificações. */
+    fun rejectReason(text: String): String? {
+        val b = normalize(text)
+        if (!MONEY.containsMatchIn(b)) return "sem valor em R$"
+        SKIP.find(b)?.let { return "contém \"${it.value.trim()}\" (tratado como não-compra)" }
+        if (!BUY.containsMatchIn(b)) return "não tem palavra de compra (compra, débito, pagamento, pix...)"
+        if (extractAmountCents(b) <= 0L) return "valor não reconhecido"
+        return null
     }
 
     fun extractAmountCents(text: String): Long {
