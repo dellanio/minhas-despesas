@@ -102,7 +102,9 @@ class MainActivity : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val url = request.url
                 if (url.scheme == "https" && url.host == APP_HOST) return false
-                try { startActivity(Intent(Intent.ACTION_VIEW, url)) } catch (_: Exception) { }
+                // Fora do app, so links https seguem para o sistema; intent:, file:, content:, javascript: e
+                // outros esquemas sao descartados.
+                if (url.scheme == "https") openExternal(url)
                 return true
             }
 
@@ -224,6 +226,13 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Abre um link https fora do app, apenas em apps que aceitam links da web (navegador e afins). */
+    private fun openExternal(uri: Uri) {
+        if (uri.scheme != "https" || uri.host.isNullOrBlank()) return
+        val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+        try { startActivity(intent) } catch (_: Exception) { }
+    }
+
     fun notifyJs() = runOnUiThread { js("window.onNativeSms&&onNativeSms()") }
     private fun js(code: String) { if (::web.isInitialized) web.evaluateJavascript(code, null) }
     private fun hasPerm(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
@@ -289,10 +298,10 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun openUrl(url: String) {
-            if (!pageIsApp || !url.startsWith("https://")) return
-            runOnUiThread {
-                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) {}
-            }
+            if (!pageIsApp) return
+            val uri = try { Uri.parse(url) } catch (_: Exception) { return }
+            if (uri.scheme != "https") return
+            runOnUiThread { openExternal(uri) }
         }
     }
 
