@@ -182,6 +182,7 @@ function load() {
   return emptyState();
 }
 let state = load();
+if (!state.settings.reviewFrom) state.settings.reviewFrom = today(); // revisão só vale para o que for capturado daqui para frente
 const ui = { tab: 'home', ym: thisMonth(), filter: 'all', q: '', catType: 'despesa', fixType: 'despesa', openCat: null };
 let sheetCtx = null, lastDeleted = null, installEvt = null, renderTimer = null;
 
@@ -958,9 +959,11 @@ function viewHome() {
   const needSms = smsSupported() && !smsOn();
   const needNotif = !notifOn();
   const banner = NATIVE && (needSms || needNotif) ? `<button class="banner" data-action="${needNotif ? 'notif-disclosure' : 'sms-enable'}"><span class="si">🔔</span><div><b>${needNotif ? 'Ative a leitura de Notificações' : 'Ative a leitura de SMS'}</b><small>${needNotif ? 'Capture compras de bancos, carteiras, delivery e mensagens' : 'Importe também SMS antigos dos últimos 60 dias'}</small></div></button>` : '';
+  const nRev = pendingReview().length;
+  const reviewBanner = nRev ? `<button class="banner" data-action="review"><span class="si">🔎</span><div><b>${nRev} lançamento${nRev > 1 ? 's' : ''} automático${nRev > 1 ? 's' : ''} para revisar</b><small>Confirme a categoria que o app entendeu</small></div></button>` : '';
   const failedBanner = state.smsFailed.length ? `<button class="banner" data-action="goto-sub" data-tab="layouts"><span class="si">⚠️</span><div><b>${state.smsFailed.length} SMS/Notificações para revisar</b><small>Ajuste o layout ou lance manualmente</small></div></button>` : '';
   if (!state.exps.length && !state.recs.length) {
-    return monthStrip() + banner + failedBanner + `<div class="empty card" style="padding:44px 22px"><div class="big">💸</div><h3>Comece a controlar seus gastos</h3>
+    return monthStrip() + banner + failedBanner + reviewBanner + `<div class="empty card" style="padding:44px 22px"><div class="big">💸</div><h3>Comece a controlar seus gastos</h3>
       <p>Toque no <b>+</b> para lançar uma despesa, ou cadastre suas contas fixas e parcelas.</p>
       <div class="stack"><button class="btn btn-primary" data-action="add">Novo lançamento</button>
       <button class="btn btn-soft" data-action="new-fixa">Cadastrar despesa fixa</button>
@@ -978,7 +981,7 @@ function viewHome() {
   const cats = catsOf('despesa').filter((c) => t[c.id] || c.budget).sort((a, b) => (t[b.id] || 0) - (t[a.id] || 0));
   const bills = list.filter((e) => e.kind === 'rec').sort((a, b) => (a.paid - b.paid) || a.date.localeCompare(b.date));
   const recent = list.filter((e) => e.kind === 'exp').sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id))).slice(0, 5);
-  return monthStrip() + banner + failedBanner + `
+  return monthStrip() + banner + failedBanner + reviewBanner + `
   <section class="hero">
     <div class="hero-top"><span class="eyebrow">Despesas em ${monthName(ui.ym).toLowerCase()}</span>${diff === null ? '' : `<span class="pill">${diff > 0 ? '▲' : '▼'} ${Math.abs(Math.round(diff))}% vs mês anterior</span>`}</div>
     <div class="hero-amount">${amountHTML(total)}</div>
@@ -1057,6 +1060,7 @@ function viewMais() {
   return `<div class="card">
     ${r('relatorios', '📊', 'Relatórios', 'Gastos por categoria e subcategoria, evolução')}
     ${r('categorias', '🗂️', 'Categorias e subcategorias', `${catsOf('despesa').length} de despesa · ${catsOf('receita').length} de receita`)}
+    ${r('assinaturas', '🔁', 'Assinaturas detectadas', detectedSubs().length ? `${detectedSubs().length} cobranças mensais encontradas` : 'Cobranças que se repetem todo mês')}
     ${r('estabelecimentos', '🏪', 'Estabelecimentos aprendidos', nm ? `${nm} lojas reconhecidas nos SMS` : 'O app aprende com suas correções')}
     ${r('layouts', '🧩', 'Layouts de SMS', `${state.layouts.length} modelos · ${state.smsFailed.length ? `${state.smsFailed.length} para revisar` : 'corrija leituras dos bancos'}`)}
     ${r('nuvem', '☁️', 'Nuvem (Firebase)', cloud.user ? `Conectado · ${esc(cloud.user.email || '')}` : getFbConfig() ? 'Configurado · faça login' : 'Sincronize e faça backup automático')}
@@ -1132,6 +1136,38 @@ function viewMerchants() {
     : `<div class="empty"><div class="big">🏪</div><h3>Nenhum estabelecimento ainda</h3><p>Assim que chegarem SMS de compra do Nubank ou Itaú, as lojas aparecem aqui.</p><button class="btn btn-soft" data-action="sms-test">Testar com uma mensagem</button></div>`}`;
 }
 
+/* ---------- assinaturas detectadas ---------- */
+function detectedSubs() {
+  const ign = new Set(state.settings.subsIgnored ? String(state.settings.subsIgnored).split('|') : []);
+  return Features.detectSubscriptions(state.exps, state.recs, today()).filter((x) => !ign.has(x.key));
+}
+function viewAssin() {
+  const list = detectedSubs();
+  const month = r2(list.reduce((a, x) => a + x.value, 0));
+  const head = `<div class="raw" style="margin-bottom:14px"><b>Como funciona</b>O app procura cobranças que se repetem todo mês, com valor parecido, e que ainda não estão nas suas despesas fixas. Cadastrando como fixa, ela passa a aparecer em “A pagar” e entra nos lembretes de vencimento.</div>`;
+  if (!list.length) return head + `<div class="empty card" style="padding:36px 22px"><div class="big">🔁</div><h3>Nenhuma assinatura nova</h3><p>Assim que o app encontrar uma cobrança mensal repetida, ela aparece aqui. É preciso ao menos 3 meses de histórico.</p></div>`;
+  return head + `<div class="stats"><div class="stat"><small>Por mês</small><b>${brl(month)}</b></div><div class="stat"><small>Por ano</small><b class="t-warn">${brl(r2(month * 12))}</b></div><div class="stat"><small>Encontradas</small><b>${list.length}</b></div></div>
+  <div class="card" style="margin-top:12px">${list.map((x) => { const c = catById(x.catId); return `<div class="tx" style="cursor:default"><span class="cat-ico sm" style="--c:${esc(c.color)}">${esc(c.icon)}</span>
+    <div class="tx-mid"><b>${esc(x.desc)}</b><small>${esc(catLabel(x.catId, x.subId))} · todo dia ${x.day} · ${x.months} meses seguidos · ${brl(x.yearly)}/ano</small>
+    <small style="display:flex;gap:8px;margin-top:8px"><button class="btn btn-soft" style="padding:6px 12px" data-action="sub-add" data-key="${esc(x.key)}">Cadastrar como fixa</button><button class="btn btn-soft" style="padding:6px 12px" data-action="sub-ignore" data-key="${esc(x.key)}">Ignorar</button></small></div>
+    <span class="tx-amt">−${brl(x.value)}</span></div>`; }).join('')}</div>`;
+}
+
+/* ---------- revisão dos lançamentos capturados automaticamente ---------- */
+const pendingReview = () => state.exps.filter((e) => (e.source === 'sms' || e.source === 'push') && !e.reviewed && e.date >= (state.settings.reviewFrom || '0000'));
+function openReview() {
+  const list = pendingReview().sort((a, b) => b.date.localeCompare(a.date));
+  if (!list.length) { closeSheet(); toast('Tudo revisado ✓'); render(); return; }
+  openSheet(`<h3>Revisar lançamentos automáticos</h3>
+    <p class="note" style="text-align:left;margin:0 0 10px">Confira se o estabelecimento e a categoria que o app entendeu estão certos. Tocar em ✓ confirma; tocar no lançamento permite corrigir (e o app aprende).</p>
+    <div class="card" style="background:var(--surface2)">${list.slice(0, 30).map((e) => { const c = catById(e.catId); return `<div class="tx" style="cursor:default">
+      <button class="tx-mid" style="all:unset;flex:1;min-width:0;cursor:pointer" data-action="edit-exp" data-id="${esc(e.id)}"><span class="cat-ico sm" style="--c:${esc(c.color)};float:left;margin-right:10px">${esc(c.icon)}</span><b>${esc(e.desc)}</b><small style="display:block">${esc(catLabel(e.catId, e.subId))} · ${esc(e.date.slice(8) + '/' + e.date.slice(5, 7))} · −${brl(e.value)}</small></button>
+      <button class="btn btn-primary" style="padding:8px 14px" data-action="review-ok" data-id="${esc(e.id)}" aria-label="Confirmar ${esc(e.desc)}">✓</button></div>`; }).join('')}</div>
+    ${list.length > 30 ? `<p class="note">Mostrando 30 de ${list.length}.</p>` : ''}
+    <div class="stack"><button class="btn btn-primary" data-action="review-all">Confirmar todos (${list.length})</button></div>`);
+  sheetCtx = { type: 'review' };
+}
+
 function viewNuvem() {
   const cfg = getFbConfig();
   const err = cloud.msg ? `<p class="err" style="text-align:left">${esc(cloud.msg)}</p>` : '<p class="err" id="fbErr" style="text-align:left"></p>';
@@ -1156,9 +1192,9 @@ function viewNuvem() {
 }
 
 /* ================= render ================= */
-const SUBS = ['relatorios', 'categorias', 'estabelecimentos', 'layouts', 'nuvem'];
+const SUBS = ['relatorios', 'categorias', 'estabelecimentos', 'layouts', 'nuvem', 'assinaturas'];
 const MONTHLY = ['extrato', 'relatorios', 'fixas'];
-const TITLES = { home: 'Visão geral', extrato: 'Extrato', fixas: 'Fixas e parcelas', mais: 'Mais', relatorios: 'Relatórios', categorias: 'Categorias', estabelecimentos: 'Estabelecimentos', layouts: 'Layouts de SMS', nuvem: 'Nuvem' };
+const TITLES = { home: 'Visão geral', extrato: 'Extrato', fixas: 'Fixas e parcelas', mais: 'Mais', relatorios: 'Relatórios', categorias: 'Categorias', estabelecimentos: 'Estabelecimentos', layouts: 'Layouts de SMS', nuvem: 'Nuvem', assinaturas: 'Assinaturas' };
 function renderHeader() {
   const sub = SUBS.includes(ui.tab);
   $('#top').innerHTML = `<div class="brand">${sub ? '<button class="back" data-action="back" aria-label="Voltar">‹</button>' : ''}<div style="min-width:0">
@@ -1170,7 +1206,7 @@ function render(anim = false) {
   renderHeader();
   const navTab = SUBS.includes(ui.tab) ? 'mais' : ui.tab;
   document.querySelectorAll('.nav-btn').forEach((b) => { const on = b.dataset.tab === navTab; b.classList.toggle('active', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
-  const views = { home: viewHome, extrato: viewExtrato, fixas: viewFixas, mais: viewMais, relatorios: viewRel, categorias: viewCats, estabelecimentos: viewMerchants, layouts: viewLayouts, nuvem: viewNuvem };
+  const views = { home: viewHome, extrato: viewExtrato, fixas: viewFixas, mais: viewMais, relatorios: viewRel, categorias: viewCats, estabelecimentos: viewMerchants, layouts: viewLayouts, nuvem: viewNuvem, assinaturas: viewAssin };
   const v = $('#view');
   v.classList.toggle('anim', anim);
   v.innerHTML = views[ui.tab]();
@@ -1334,13 +1370,67 @@ function openSettings() {
     <div class="sec-label">Dados</div>
     <div class="card" style="background:var(--surface2)">
       <button class="set-row" data-action="export"><span class="si">⬇️</span><div>Exportar backup<small>Arquivo .json com todos os dados</small></div></button>
-      <button class="set-row" data-action="import"><span class="si">⬆️</span><div>Restaurar backup<small>Importa um arquivo .json exportado</small></div></button>
+      <button class="set-row" data-action="import-stmt"><span class="si">🏦</span><div>Importar extrato do banco<small>Arquivo .ofx ou .csv (conta ou fatura do cartão)</small></div></button>
+      <button class="set-row" data-action="export-enc"><span class="si">🔐</span><div>Exportar backup com senha<small>Arquivo .mdbackup criptografado (AES-256)</small></div></button>
+      <button class="set-row" data-action="import"><span class="si">⬆️</span><div>Restaurar backup<small>Importa um arquivo .json ou .mdbackup</small></div></button>
       <button class="set-row" data-action="export-csv"><span class="si">📄</span><div>Exportar planilha (CSV)<small>Lançamentos de ${monthName(ui.ym).toLowerCase()}</small></div></button>
       <button class="set-row" data-action="sample"><span class="si">🧪</span><div>Carregar dados de exemplo<small>Substitui lançamentos e recorrências</small></div></button>
       <button class="set-row danger" data-action="wipe"><span class="si">🗑️</span><div>Apagar todos os dados<small>Também apaga na nuvem, se conectado</small></div></button>
     </div>`);
   sheetCtx = { type: 'settings' };
 }
+function openBackupPassword(mode, payload) {
+  const enc = mode === 'encrypt';
+  openSheet(`<h3>${enc ? 'Backup protegido por senha' : 'Backup protegido'}</h3>
+    <p class="note" style="text-align:left;margin:0 0 12px">${enc ? 'O arquivo é criptografado com a sua senha (AES-256). <b>Sem a senha não há como recuperar o backup</b> — o app não a guarda em lugar nenhum.' : 'Este backup está protegido. Digite a senha usada na exportação.'}</p>
+    <label class="field"><span>Senha${enc ? ' (mínimo 8 caracteres)' : ''}</span><input type="password" id="bkPw" autocomplete="off" /></label>
+    ${enc ? '<label class="field"><span>Repita a senha</span><input type="password" id="bkPw2" autocomplete="off" /></label>' : ''}
+    <p class="err" id="bkErr" role="alert"></p>
+    <div class="stack"><button class="btn btn-primary" id="bkGo" data-action="bk-go">${enc ? 'Exportar' : 'Abrir backup'}</button></div>`, '#bkPw');
+  sheetCtx = { type: 'bkpw', mode, payload };
+}
+/* ---------- importar extrato (OFX / CSV) ---------- */
+const STMT_MAX = 2000;
+function decodeStatement(buf) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+  catch (e) { return new TextDecoder('windows-1252').decode(buf); } // OFX de banco costuma vir em Latin-1
+}
+function statementCat(t) {
+  if (t.type === 'receita') { const c = catsOf('receita').find((x) => x.id === 'outras-receitas') || catsOf('receita')[0]; return { catId: c ? c.id : '', subId: '' }; }
+  const key = merchantKey(t.desc), m = key && state.merchants[key];
+  return m ? validCat(m.catId, m.subId) : guessCat(t.desc);
+}
+function openImportPreview(items, source) {
+  const { fresh, dup } = Features.splitDuplicates(items, state.exps);
+  if (!fresh.length) { toast(dup.length ? `Nada novo: os ${dup.length} lançamentos já estão no app` : 'Nenhum lançamento encontrado no arquivo'); return; }
+  const rows = fresh.slice().sort((a, b) => b.date.localeCompare(a.date));
+  const shown = rows.slice(0, 150);
+  openSheet(`<h3>Importar extrato</h3>
+    <p class="note" style="text-align:left;margin:0 0 10px"><b>${fresh.length}</b> lançamento${fresh.length > 1 ? 's' : ''} novo${fresh.length > 1 ? 's' : ''}${dup.length ? ` · ${dup.length} já existente${dup.length > 1 ? 's' : ''} (ignorados)` : ''}. Desmarque o que não quiser importar. As categorias são sugeridas e você pode corrigir depois.</p>
+    <div class="card" style="background:var(--surface2)">${shown.map((t, i) => { const k = statementCat(t), c = catById(k.catId); return `<label class="tx" style="cursor:pointer"><input type="checkbox" class="imp-chk" data-i="${i}" checked aria-label="Importar ${esc(t.desc)}" style="margin-right:6px">
+      <span class="cat-ico sm" style="--c:${esc(c.color)}">${esc(c.icon)}</span><div class="tx-mid"><b>${esc(t.desc)}</b><small>${esc(catLabel(k.catId, k.subId))} · ${esc(t.date.slice(8) + '/' + t.date.slice(5, 7) + '/' + t.date.slice(0, 4))}</small></div>
+      <span class="tx-amt ${t.type === 'receita' ? 't-inc' : ''}">${t.type === 'receita' ? '+' : '−'}${brl(t.value)}</span></label>`; }).join('')}</div>
+    ${rows.length > shown.length ? `<p class="note">Mostrando os ${shown.length} mais recentes; os outros ${rows.length - shown.length} também serão importados.</p>` : ''}
+    <div class="stack"><button class="btn btn-primary" data-action="import-go">Importar</button></div>`);
+  sheetCtx = { type: 'stmt', rows, shownCount: shown.length, source };
+}
+$('#stmtFile').addEventListener('change', (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  if (f.size > 5 * 1024 * 1024) { toast('Arquivo grande demais para um extrato'); e.target.value = ''; return; }
+  const rd = new FileReader();
+  rd.onload = () => {
+    e.target.value = '';
+    const text = decodeStatement(rd.result);
+    let items = [], err = '';
+    if (/<STMTTRN>/i.test(text)) items = Features.parseOFX(text);
+    else { const r = Features.parseCSV(text); items = r.items; err = r.error; }
+    if (err) { toast(err); return; }
+    if (!items.length) { toast('Não encontrei lançamentos neste arquivo'); return; }
+    if (items.length > STMT_MAX) { toast(`Arquivo com ${items.length} lançamentos: importe em partes de até ${STMT_MAX}`); return; }
+    openImportPreview(items, /<STMTTRN>/i.test(text) ? 'ofx' : 'csv');
+  };
+  rd.readAsArrayBuffer(f);
+});
 function openNotifDisclosure() {
   sheetCtx = { type: 'disclosure' };
   openSheet(`<h3>Acesso às Notificações</h3>
@@ -1508,6 +1598,52 @@ const actions = {
   'fix-type': (t) => { ui.fixType = t.dataset.v; render(); },
   'cat-type': (t) => { ui.catType = t.dataset.v; render(); },
   'toggle-cat': (t) => { ui.openCat = ui.openCat === t.dataset.id ? null : t.dataset.id; render(); },
+  'export-enc': () => openBackupPassword('encrypt'),
+  'bk-go': async () => {
+    const c = sheetCtx; if (!c || c.type !== 'bkpw') return;
+    const err = $('#bkErr'), btn = $('#bkGo'), pw = $('#bkPw').value;
+    err.textContent = '';
+    if (c.mode === 'encrypt') {
+      if (pw.length < 8) return (err.textContent = 'Use ao menos 8 caracteres.');
+      if (pw !== $('#bkPw2').value) return (err.textContent = 'As senhas não são iguais.');
+    } else if (!pw) return (err.textContent = 'Digite a senha.');
+    btn.disabled = true; btn.textContent = 'Processando…';
+    try {
+      if (c.mode === 'encrypt') {
+        const obj = await Features.encryptBackup(JSON.stringify(state), pw);
+        closeSheet();
+        download(`minhas-despesas-backup-${today()}.mdbackup`, JSON.stringify(obj), 'application/json');
+      } else {
+        const plain = await Features.decryptBackup(c.payload, pw);
+        let s = null; try { s = JSON.parse(plain); } catch (e) {}
+        closeSheet();
+        restoreFromObject(s);
+      }
+    } catch (e) { btn.disabled = false; btn.textContent = c.mode === 'encrypt' ? 'Exportar' : 'Abrir backup'; err.textContent = e.message || 'Não foi possível processar o backup.'; }
+  },
+  'import-stmt': () => $('#stmtFile').click(),
+  'import-go': () => {
+    const c = sheetCtx; if (!c || c.type !== 'stmt') return;
+    const skip = new Set([...document.querySelectorAll('.imp-chk')].filter((x) => !x.checked).map((x) => +x.dataset.i));
+    let n = 0, last = '';
+    c.rows.forEach((t, i) => {
+      if (i < c.shownCount && skip.has(i)) return;
+      const k = statementCat(t), key = merchantKey(t.desc), m = key && state.merchants[key];
+      state.exps.push({ id: uid(), type: t.type, desc: (m && m.alias) || cleanName(t.desc) || t.desc, value: t.value, date: t.date, catId: k.catId, subId: k.subId, source: 'import', mkey: key || '', catAuto: true, ofxId: t.id || '', reviewed: true });
+      if (t.date > last) last = t.date; n++;
+    });
+    if (!n) { toast('Nada selecionado'); return; }
+    save(); closeSheet(); ui.ym = last.slice(0, 7); go('extrato'); toast(`${n} lançamento${n > 1 ? 's' : ''} importado${n > 1 ? 's' : ''}`);
+  },
+  review: () => openReview(),
+  'review-ok': (t) => { const e = state.exps.find((x) => x.id === t.dataset.id); if (e) { e.reviewed = true; save(); } openReview(); },
+  'review-all': () => { const n = pendingReview().length; pendingReview().forEach((e) => { e.reviewed = true; }); save(); closeSheet(); render(); toast(`${n} lançamento${n > 1 ? 's' : ''} confirmado${n > 1 ? 's' : ''}`); },
+  'sub-add': (t) => {
+    const x = detectedSubs().find((y) => y.key === t.dataset.key); if (!x) return;
+    state.recs.push({ id: uid(), endYm: null, type: 'despesa', desc: x.desc, catId: x.catId, subId: x.subId, day: x.day, startYm: shiftMonth(x.lastDate.slice(0, 7), 1), mode: 'fixa', parcels: 0, value: x.value, total: null });
+    save(); render(); toast(`${x.desc} cadastrada como despesa fixa`);
+  },
+  'sub-ignore': (t) => { const k = new Set(String(state.settings.subsIgnored || '').split('|').filter(Boolean)); k.add(t.dataset.key); state.settings.subsIgnored = [...k].join('|'); save(); render(); },
   'edit-exp': (t) => { if (t.dataset.id) openEntrySheet({ id: t.dataset.id }); },
   'open-occ': (t) => { if (t.dataset.id) openOcc(t.dataset.id); },
   'open-rec': (t) => openEntrySheet({ recId: t.dataset.id }),
@@ -1573,6 +1709,7 @@ const actions = {
       if (f) Object.assign(data, { source: f.source || 'sms', bank: f.bank || '', smsHash: f.smsHash, smsTs: f.smsTs, raw: String(f.body || '').slice(0, 400), from: f.from || '', catAuto: false });
       state.smsFailed = state.smsFailed.filter((x) => x.id !== c.fromFailId);
     }
+    if (c.id) data.reviewed = true;
     let msg = c.id ? 'Lançamento atualizado' : 'Lançamento adicionado';
     let note = '';
     if (c.id) {
@@ -1795,6 +1932,15 @@ function backupProblem(s) {
   for (const k of ['merchants', 'overrides', 'settings']) if (s[k] != null && !isObj(s[k])) return 'Backup inválido: dados com formato errado';
   return '';
 }
+function restoreFromObject(s) {
+  const problem = backupProblem(s);
+  if (problem) { toast(problem); return; }
+  let next;
+  try { next = migrate(s); } catch (err) { toast('Arquivo de backup inválido'); return; }
+  const cloudNote = cloud.user ? '\n\nA nuvem também será atualizada: o que não estiver no backup será apagado dela.' : '';
+  if (!confirm(`Substituir todos os dados deste aparelho pelos do backup?\n\nAtual: ${state.exps.length} lançamentos e ${state.recs.length} fixas/parcelas.\nBackup: ${next.exps.length} lançamentos e ${next.recs.length} fixas/parcelas.${cloudNote}\n\nSe quiser guardar os dados atuais, cancele e exporte um backup antes.`)) return;
+  state = next; save(); closeSheet(); render(); toast('Backup restaurado');
+}
 $('#importFile').addEventListener('change', (e) => {
   const f = e.target.files[0]; if (!f) return;
   if (f.size > 20 * 1024 * 1024) { toast('Arquivo grande demais para ser um backup'); e.target.value = ''; return; }
@@ -1803,13 +1949,8 @@ $('#importFile').addEventListener('change', (e) => {
     e.target.value = '';
     let s = null;
     try { s = JSON.parse(rd.result); } catch (err) {}
-    const problem = backupProblem(s);
-    if (problem) { toast(problem); return; }
-    let next;
-    try { next = migrate(s); } catch (err) { toast('Arquivo de backup inválido'); return; }
-    const cloudNote = cloud.user ? '\n\nA nuvem também será atualizada: o que não estiver no backup será apagado dela.' : '';
-    if (!confirm(`Substituir todos os dados deste aparelho pelos do backup?\n\nAtual: ${state.exps.length} lançamentos e ${state.recs.length} fixas/parcelas.\nBackup: ${next.exps.length} lançamentos e ${next.recs.length} fixas/parcelas.${cloudNote}\n\nSe quiser guardar os dados atuais, cancele e exporte um backup antes.`)) return;
-    state = next; save(); closeSheet(); render(); toast('Backup restaurado');
+    if (Features.isEncryptedBackup(s)) { openBackupPassword('decrypt', s); return; }
+    restoreFromObject(s);
   };
   rd.readAsText(f);
 });

@@ -112,12 +112,15 @@ class MainActivity : Activity() {
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = callback
+                // JSON puro abre o seletor de JSON; extensoes (.ofx, .csv, .mdbackup) nao tem MIME conhecido, entao libera todos
+                val accepts = params.acceptTypes?.filter { it.isNotBlank() } ?: emptyList()
+                val jsonOnly = accepts.isNotEmpty() && accepts.all { it == "application/json" || it == ".json" }
                 val pick = Intent(Intent.ACTION_GET_CONTENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "application/json"
+                    type = if (jsonOnly) "application/json" else "*/*"
                 }
                 return try {
-                    startActivityForResult(Intent.createChooser(pick, "Escolher backup"), REQ_FILE)
+                    startActivityForResult(Intent.createChooser(pick, "Escolher arquivo"), REQ_FILE)
                     true
                 } catch (_: Exception) {
                     fileCallback = null
