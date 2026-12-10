@@ -1,8 +1,8 @@
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 
 val localProps = Properties().apply {
@@ -102,7 +102,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
 
     lint {
         // Lint roda no CI e reprova o build em qualquer erro. As verificacoes de seguranca abaixo sobem
@@ -121,9 +120,13 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+}
+
 // O SDK do Firebase e gerado a partir do pacote oficial do npm e nao fica no Git.
 // Gere antes de compilar, na raiz do projeto: npm ci && npm run build:web
-val checkFirebaseSdk by tasks.registering {
+val checkFirebaseSdk = tasks.register("checkFirebaseSdk") {
     val sdk = file("src/main/assets/firebase-sdk.js")
     doLast {
         if (!sdk.exists()) {
@@ -160,10 +163,15 @@ androidComponents {
 
 dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
+
+    // Versoes corrigidas das bibliotecas do lint (lista no build.gradle.kts da raiz); nao entram no APK.
+    constraints {
+        (rootProject.extra["buildToolFixes"] as List<*>).forEach { add("androidLintTool", it!!) }
+    }
 }
 
 // Versoes exatas de todas as dependencias (inclusive transitivas) ficam em gradle.lockfile; o build
-// falha se alguma resolver diferente. Para atualizar: gradle :app:dependencies --write-locks
+// falha se alguma resolver diferente. Para atualizar: gradle buildEnvironment :app:dependencies --write-locks
 dependencyLocking {
     lockAllConfigurations()
 }

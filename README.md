@@ -92,7 +92,7 @@ The web `firebaseConfig` is a public identifier; security comes from the Firesto
 
 ### 2. Build
 
-Requires Node.js 20+, JDK 17+ (tested with JDK 21), Android SDK 36 and Gradle 8.11.1.
+Requires Node.js 20+, JDK 17+ (tested with JDK 21), Android SDK 36 and Gradle 9.6.1.
 
 ```bash
 npm ci --ignore-scripts   # installs the pinned Firebase SDK and esbuild
