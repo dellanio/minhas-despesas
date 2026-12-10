@@ -35,7 +35,7 @@ jobs:
       # Impressao digital (publica) do certificado da chave pessoal; o APK publicado tem de bater com ela.
       PESSOAL_CERT_SHA256: d42ed3e536163af285077eaf12fccfbb0acf72732c41c5b37a533917375ee134
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -156,7 +156,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           sparse-checkout: ci
