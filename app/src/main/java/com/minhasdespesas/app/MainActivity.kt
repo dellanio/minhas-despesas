@@ -24,6 +24,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewAssetLoader
@@ -81,6 +83,14 @@ class MainActivity : Activity() {
         web.settings.domStorageEnabled = true
         web.settings.allowFileAccess = false
         web.settings.allowContentAccess = true
+
+        // Voltar: a partir do Android 13 o gesto e o botao passam pelo callback (o manifesto ativa
+        // enableOnBackInvokedCallback); com targetSdk 36 o onBackPressed deixa de ser chamado nesses aparelhos.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT, OnBackInvokedCallback { handleBack() }
+            )
+        }
 
         // Ponte minima: StatusBridge so consulta permissoes e abre telas do sistema, nao devolve nem grava
         // dados, e cada metodo confere se a pagina atual e a do app. Tudo o que le ou grava dados (SMS,
@@ -219,8 +229,13 @@ class MainActivity : Activity() {
         }
     }
 
+    // So no Android 10 a 12: do 13 em diante o voltar chega pelo OnBackInvokedCallback registrado no onCreate.
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
+    @SuppressLint("GestureBackNavigation")
+    override fun onBackPressed() = handleBack()
+
+    /** Deixa a pagina fechar o que estiver aberto; se ela nao tratar o voltar, manda o app para o fundo. */
+    private fun handleBack() {
         web.evaluateJavascript("window.handleBack ? window.handleBack() : 0") { result ->
             if (result != "1") moveTaskToBack(true)
         }
