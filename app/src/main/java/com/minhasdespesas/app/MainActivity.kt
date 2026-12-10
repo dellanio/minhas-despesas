@@ -36,6 +36,8 @@ class MainActivity : Activity() {
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     @Volatile
     private var pendingEditId: String? = null
+    @Volatile
+    private var pendingAction: String? = null
 
     companion object {
         var current: WeakReference<MainActivity>? = null
@@ -155,6 +157,7 @@ class MainActivity : Activity() {
         locked = false
         lastUnlockAt = System.currentTimeMillis()
         if (::web.isInitialized) web.visibility = View.VISIBLE
+        js("window.onNativeSms&&onNativeSms();window.onLaunchAction&&onLaunchAction()")
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -163,6 +166,10 @@ class MainActivity : Activity() {
         if (notifId >= 0) {
             getSystemService(NotificationManager::class.java)?.cancel(notifId)
             intent.removeExtra("notif_id")
+        }
+        if (intent.getStringExtra("action") == "add") {
+            pendingAction = "add"
+            intent.removeExtra("action")
         }
         val editId = intent.getStringExtra("edit_id")
         if (!editId.isNullOrBlank() && Regex("^[A-Za-z0-9_-]{1,64}$").matches(editId)) {
@@ -180,7 +187,7 @@ class MainActivity : Activity() {
             }
             if (locked) { requestUnlock(); return }
         } else if (locked) unlocked()
-        js("window.onPermissionResult&&onPermissionResult();window.onNativeSms&&onNativeSms()")
+        js("window.onPermissionResult&&onPermissionResult();window.onNativeSms&&onNativeSms();window.onLaunchAction&&onLaunchAction()")
     }
 
     override fun onPause() {
@@ -322,6 +329,13 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun takeDismissed(): String = SmsStore.takeDismissed(this@MainActivity)
+
+        @JavascriptInterface
+        fun takeLaunchAction(): String {
+            val a = pendingAction ?: ""
+            pendingAction = null
+            return a
+        }
 
         @JavascriptInterface
         fun takeEditTarget(): String {

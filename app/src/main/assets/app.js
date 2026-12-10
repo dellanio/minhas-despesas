@@ -1962,7 +1962,11 @@ $('#importFile').addEventListener('change', (e) => {
 })();
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
 
+/* Atalho "+" do widget: abre direto a tela de novo lançamento. */
+function checkLaunchAction() { try { if (NATIVE && Android.takeLaunchAction && Android.takeLaunchAction() === 'add') openEntrySheet(); } catch (e) {} }
+window.onLaunchAction = checkLaunchAction;
 saveLocal();
 render(true);
 pullPending();
+checkLaunchAction();
 initFirebase();
