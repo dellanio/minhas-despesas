@@ -92,7 +92,7 @@ O `firebaseConfig` web é um identificador público; a segurança vem das regras
 
 ### 2. Build
 
-Exige Node.js 20+, JDK 17+ (testado com JDK 21), Android SDK 36 e Gradle 8.11.1.
+Exige Node.js 20+, JDK 17+ (testado com JDK 21), Android SDK 36 e Gradle 9.6.1.
 
 ```bash
 npm ci --ignore-scripts   # instala o SDK do Firebase e o esbuild nas versões fixas
