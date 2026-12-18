@@ -211,14 +211,15 @@ object ExpenseClassifier {
             }
         }
         if (rawDesc == null && (isPix || Regex("\\bpag(?:ou|o|amento)\\b", RegexOption.IGNORE_CASE).containsMatchIn(t))) {
-            val m = Regex("\\bpara\\s+([\\s\\S]+?)$STOP_LOOKAHEAD", RegexOption.IGNORE_CASE).find(t)
+            val m = Regex("\\b(?:para|pra)\\s+([\\s\\S]+?)$STOP_LOOKAHEAD", RegexOption.IGNORE_CASE).find(t)
             val cand = m?.groupValues?.getOrNull(1)?.trim()
             if (!cand.isNullOrEmpty() && !BAD_DESC.containsMatchIn(cand)) rawDesc = cand
         }
 
         val bank = guessBank("$readableSender $t")
         var desc = rawDesc?.let { cleanName(it) } ?: ""
-        val hadMerchant = desc.isNotEmpty() || readableSender.isNotEmpty()
+        // nome de banco como remetente nao identifica estabelecimento (ver parseSms no app.js)
+        val hadMerchant = desc.isNotEmpty() || (readableSender.isNotEmpty() && guessBank(readableSender).isEmpty())
         if (desc.isEmpty() && readableSender.isNotEmpty()) desc = cleanName(readableSender)
         if (desc.isEmpty()) {
             desc = when {
