@@ -309,14 +309,16 @@ function parseSms(text, ts, from = '') {
     if (r && r[1] && /[a-zA-Z]{2}/.test(r[1]) && !BAD_DESC.test(r[1].trim())) desc = r[1];
   }
   if (!desc && (isPix || /\bpag(?:ou|o|amento)\b/i.test(t))) {
-    const r = t.match(new RegExp('\\bpara\\s+([^]+?)' + STOP, 'i'));
+    const r = t.match(new RegExp('\\b(?:para|pra)\\s+([^]+?)' + STOP, 'i'));
     if (r && !BAD_DESC.test(r[1].trim())) desc = r[1];
   }
   const bank = guessBank(`${sender} ${t}`);
   const card = (t.match(/(?:final|[•*]{4})\s*(\d{4})/i) || [])[1] || '';
   if (desc) desc = cleanName(desc);
-  if (!desc && sender) desc = cleanName(sender);
-  const merchant = !!desc;
+  /* o nome do remetente so vira estabelecimento se nao for um banco: senao todo Pix
+     daquele banco teria a mesma chave e editar um lancamento alteraria todos */
+  let merchant = !!desc;
+  if (!desc && sender) { desc = cleanName(sender); merchant = !guessBank(sender); }
   if (!desc) desc = isSaque ? 'Saque' : isPix ? 'Pix enviado' : `Compra${bank ? ' ' + bank : ''}${card ? ' final ' + card : ''}`;
   else if (isPix && !/^pix/i.test(desc) && (!sender || desc.toLowerCase() !== sender.toLowerCase())) desc = 'Pix ' + desc;
   const base = new Date(ts || Date.now());
@@ -1886,6 +1888,26 @@ $('#importFile').addEventListener('change', (e) => {
   sh.addEventListener('touchend', () => { if (y0 === null) return; sh.style.transition = ''; if (dy > 110) closeSheet(); else sh.style.transform = ''; y0 = null; });
 })();
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
+
+/* Reparo unico: versoes anteriores usavam o nome do banco remetente (ex.: "Bradesco") como chave
+   de estabelecimento quando nao achavam o destinatario do Pix ("pra FULANO"). Todos os Pix daquele
+   banco ficavam com a mesma chave, e editar um renomeava e recategorizava todos. Aqui cada lancamento
+   preso a uma chave de banco e relido da notificacao original e o aprendizado falso e apagado. */
+function repairBankMerchantKeys() {
+  if (state.settings.bankKeysFixed) return 0;
+  const bad = new Set(); let n = 0;
+  state.exps.forEach((e) => {
+    if (!e.mkey || !e.from || !guessBank(e.from) || merchantKey(e.from) !== e.mkey) return;
+    bad.add(e.mkey);
+    if (!reparseExpense(e.id)) e.mkey = '';
+    n++;
+  });
+  bad.forEach((k) => { if (state.merchants[k]) delete state.merchants[k]; });
+  state.settings.bankKeysFixed = true;
+  save();
+  return n;
+}
+const repairedN = repairBankMerchantKeys();
 
 saveLocal();
 render(true);
